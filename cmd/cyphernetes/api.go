@@ -1,18 +1,13 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"sort"
-	"strconv"
 
 	"github.com/avitaltamir/cyphernetes/pkg/core"
-	"github.com/avitaltamir/cyphernetes/pkg/provider/apiserver"
+	"github.com/avitaltamir/cyphernetes/pkg/provider"
 	"github.com/gin-gonic/gin"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/client-go/tools/clientcmd"
 )
 
 type QueryRequest struct {
@@ -24,9 +19,10 @@ type QueryResponse struct {
 	Graph  string `json:"graph"`
 }
 
-type ContextInfo struct {
-	Context   string `json:"context"`
-	Namespace string `json:"namespace,omitempty"`
+// newProvider returns an error until a real cloud provider is wired up — that
+// lands in a later sub-project.
+func newProvider() (provider.Provider, error) {
+	return nil, fmt.Errorf("no provider configured yet — cloud provider support lands in a later sub-project")
 }
 
 func setupAPIRoutes(router *gin.Engine) {
@@ -34,14 +30,10 @@ func setupAPIRoutes(router *gin.Engine) {
 	{
 		api.POST("/query", handleQuery)
 		api.GET("/convert-resource-name", handleConvertResourceName)
-		api.GET("/context", handleGetContext)
 		api.GET("/health", handleHealth)
 
 		api.GET("/config", handleGetConfig)
 		api.POST("/config", handleSetConfig)
-
-		api.GET("/namespaces", handleGetNamespaces)
-		api.POST("/namespace", handleSetNamespace)
 	}
 }
 
@@ -52,8 +44,8 @@ func handleQuery(c *gin.Context) {
 		return
 	}
 
-	// Create the API server provider
-	p, err := apiserver.NewAPIServerProviderWithOptions(&apiserver.APIServerProviderConfig{})
+	// Create the provider
+	p, err := newProvider()
 	if err != nil {
 		fmt.Printf("Provider error: %v\n", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Error creating provider: %v", err)})
@@ -77,7 +69,7 @@ func handleQuery(c *gin.Context) {
 	}
 
 	// Execute the query
-	result, err := executor.Execute(ast, core.Namespace, core.WithDryRun(DryRun))
+	result, err := executor.Execute(ast, core.Namespace)
 	if err != nil {
 		fmt.Printf("Execution error: %v\n", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Error executing query: %v", err)})
@@ -134,49 +126,11 @@ func handleConvertResourceName(c *gin.Context) {
 		return
 	}
 
-	p, err := apiserver.NewAPIServerProviderWithOptions(&apiserver.APIServerProviderConfig{
-		Context: core.KubeContext,
-	})
+	_, err := newProvider()
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not create API server provider"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	gvr, err := p.FindGVR(resourceName)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-
-	c.JSON(http.StatusOK, gin.H{"singular": gvr.Resource})
-}
-
-func handleGetContext(c *gin.Context) {
-	// Get the kubeconfig loader
-	rules := clientcmd.NewDefaultClientConfigLoadingRules()
-	config, err := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(
-		rules,
-		&clientcmd.ConfigOverrides{},
-	).RawConfig()
-
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not load kubeconfig"})
-		return
-	}
-
-	// Get current context, honoring an explicit --context override.
-	currentContext := config.CurrentContext
-	if core.KubeContext != "" {
-		currentContext = core.KubeContext
-	}
-	if currentContext == "" {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "No current context set"})
-		return
-	}
-
-	c.JSON(http.StatusOK, ContextInfo{
-		Context:   currentContext,
-		Namespace: core.Namespace,
-	})
 }
 
 func handleSetConfig(c *gin.Context) {
@@ -207,67 +161,3 @@ func handleGetConfig(c *gin.Context) {
 	})
 }
 
-// handleGetNamespaces returns a list of all available namespaces
-func handleGetNamespaces(c *gin.Context) {
-	// Get the provider from the executor
-	if executor == nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Executor not initialized"})
-		return
-	}
-
-	// Get the API server provider directly
-	apiProvider, ok := executor.Provider().(*apiserver.APIServerProvider)
-	if !ok {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Provider is not an APIServerProvider"})
-		return
-	}
-
-	// Get the clientset directly from the provider
-	clientset, err := apiProvider.GetClientset()
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to get clientset: %v", err)})
-		return
-	}
-
-	// Get the list of namespaces
-	namespaces, err := clientset.CoreV1().Namespaces().List(context.TODO(), metav1.ListOptions{})
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to list namespaces: %v", err)})
-		return
-	}
-
-	// Extract namespace names
-	namespaceList := make([]string, 0, len(namespaces.Items))
-	for _, ns := range namespaces.Items {
-		namespaceList = append(namespaceList, ns.Name)
-	}
-
-	// Sort the namespaces alphabetically
-	sort.Strings(namespaceList)
-
-	// Return the list of namespaces
-	c.JSON(http.StatusOK, gin.H{
-		"namespaces": namespaceList,
-		"current":    core.Namespace,
-	})
-}
-
-// handleSetNamespace sets the current namespace
-func handleSetNamespace(c *gin.Context) {
-	var req struct {
-		Namespace string `json:"namespace"`
-	}
-
-	if err := c.BindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("Invalid request: %v", err)})
-		return
-	}
-
-	// Set the namespace
-	core.Namespace = req.Namespace
-
-	// Return the updated namespace
-	c.JSON(http.StatusOK, gin.H{
-		"namespace": core.Namespace,
-	})
-}
