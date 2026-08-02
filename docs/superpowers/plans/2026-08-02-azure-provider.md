@@ -10,7 +10,7 @@
 
 ## Global Constraints
 
-- Go module: `github.com/TrimTechBr/cyphercloud` (go 1.24.0) — all new files use this import prefix.
+- Go module: `github.com/TrimTechBr/cyphercloud` (go 1.25.0 as of Task 1 — `azidentity@latest` requires it; bumped from the plan's original 1.24.0 baseline, verified safe against the installed go1.26.5 toolchain) — all new files use this import prefix.
 - Azure SDK import paths (verified against the SDK's published docs — do not substitute plausible-looking alternatives):
   - `github.com/Azure/azure-sdk-for-go/sdk/azidentity`
   - `github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resourcegraph/armresourcegraph` (client type `Client`, constructor `NewClient(cred, options)`, query method `Resources(ctx, QueryRequest, *ClientResourcesOptions) (ClientResourcesResponse, error)`)
@@ -189,11 +189,18 @@ func New() (*Provider, error) {
 	}, nil
 }
 
-var (
-	_ provider.Provider           = (*Provider)(nil)
-	_ provider.NativeGraphQuerier = (*Provider)(nil)
-)
+// TODO(Task 4): restore the compile-time interface assertions below once
+// ResolveResourceType (Task 2), ListScopes (Task 3), and ListResources/NativeQuery
+// (Task 4) all exist — until then, *Provider satisfies neither interface and this
+// block fails to compile:
+//
+//	var (
+//		_ provider.Provider           = (*Provider)(nil)
+//		_ provider.NativeGraphQuerier = (*Provider)(nil)
+//	)
 ```
+
+Note: because the assertion block is deferred, this file does not import `github.com/TrimTechBr/cyphercloud/pkg/provider` in Task 1 — only `fmt`, `azidentity`, `armresourcegraph`, and `armsubscription`. Task 4 adds the `provider` import back when it restores the assertion block for real.
 
 - [ ] **Step 6: Create the shared test fakes**
 
@@ -550,15 +557,18 @@ git commit -m "feat(azure): add ListScopes"
 
 ---
 
-## Task 4: `NativeQuery`, `ListResources`, and KQL helpers
+## Task 4: `NativeQuery`, `ListResources`, KQL helpers, and the deferred interface assertions
 
 **Files:**
 - Create: `pkg/provider/azure/query.go`
 - Test: `pkg/provider/azure/query_test.go`
+- Modify: `pkg/provider/azure/provider.go` (restore the interface assertions Task 1 deferred — see Step 6 below)
 
 **Interfaces:**
 - Consumes: `Provider.resourceGraph resourceGraphClient` (Task 1), `fakeResourceGraphClient` (Task 1), `provider.CompiledQuery{Raw string, Scope Scope}`, `provider.Scope{Contexts []string}`, `provider.QueryResult{Rows []map[string]any}`, `provider.ResourceRef{Type string, Data json.RawMessage}` (all already exist in `pkg/provider/interface.go`).
 - Produces: `func (p *Provider) NativeQuery(ctx context.Context, query provider.CompiledQuery) (provider.QueryResult, error)`, `func (p *Provider) ListResources(ctx context.Context, resourceType string, scope provider.Scope) ([]provider.ResourceRef, error)`, `func kqlStringLiteral(s string) string`, `func toRows(data any) ([]map[string]any, error)`.
+
+Note: Task 1 originally shipped `provider.go`'s interface assertions (`var _ provider.Provider = (*Provider)(nil)`, `var _ provider.NativeGraphQuerier = (*Provider)(nil)`) directly, but they don't compile until `*Provider` implements every method both interfaces require. `ResolveResourceType` (Task 2) and `ListScopes` (Task 3) already landed; this task adds the last two methods (`ListResources`, `NativeQuery`), so it is the task that completes both interfaces — Step 6 below restores the assertion block Task 1 deferred behind a `TODO` comment.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -796,11 +806,37 @@ func toRows(data any) ([]map[string]any, error) {
 Run: `go test ./pkg/provider/azure/... -v`
 Expected: PASS (every test in the package passes)
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 5: Restore the interface assertions in `provider.go`**
+
+`*Provider` now implements every method both `provider.Provider` and `provider.NativeGraphQuerier` require (`ResolveResourceType` from Task 2, `ListScopes` from Task 3, `ListResources`/`NativeQuery` from this task). Edit `pkg/provider/azure/provider.go`: replace the `TODO(Task 4)` comment block Task 1 left at the end of the file with the real assertions, and add the `provider` import (Task 1 deliberately did not import it):
+
+```go
+import (
+	"fmt"
+
+	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resourcegraph/armresourcegraph"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/subscription/armsubscription"
+
+	"github.com/TrimTechBr/cyphercloud/pkg/provider"
+)
+```
+
+```go
+var (
+	_ provider.Provider           = (*Provider)(nil)
+	_ provider.NativeGraphQuerier = (*Provider)(nil)
+)
+```
+
+Run: `go build ./pkg/provider/azure/...`
+Expected: succeeds — this is the first point in the plan where these assertions can compile, confirming `*Provider` genuinely satisfies both interfaces.
+
+- [ ] **Step 6: Commit**
 
 ```bash
-git add pkg/provider/azure/query.go pkg/provider/azure/query_test.go
-git commit -m "feat(azure): add NativeQuery, ListResources, and KQL helpers"
+git add pkg/provider/azure/query.go pkg/provider/azure/query_test.go pkg/provider/azure/provider.go
+git commit -m "feat(azure): add NativeQuery, ListResources, KQL helpers, and interface assertions"
 ```
 
 ---
@@ -902,6 +938,6 @@ Report the output of this step (subscription count/names, row count) in the task
 
 - [ ] **Step 5: Confirm interface assertions hold**
 
-This is already enforced at compile time by `provider.go`'s `var ( _ provider.Provider = (*Provider)(nil); _ provider.NativeGraphQuerier = (*Provider)(nil) )` — Step 2's `go build ./...` passing is sufficient confirmation; no separate action needed here beyond noting it in the report.
+Task 1 could not include these assertions directly (`*Provider` didn't implement either interface yet) and deferred them behind a `TODO` comment; Task 4 restored them once `ListResources`/`NativeQuery` completed both interfaces (see Task 4 Step 5). By this point they are enforced at compile time by `provider.go`'s `var ( _ provider.Provider = (*Provider)(nil); _ provider.NativeGraphQuerier = (*Provider)(nil) )` — Step 2's `go build ./...` passing is sufficient confirmation; no separate action needed here beyond noting it in the report.
 
 No commit for this task — nothing changed. Report PASS/FAIL for each step above.
