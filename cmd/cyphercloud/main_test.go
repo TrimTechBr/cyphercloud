@@ -52,7 +52,7 @@ func checkPrompt(t *testing.T, output, expectedPromptOutput, testName string) {
 
 func TestMain(t *testing.T) {
 	stdout, _ := runTestCommand(t, "TestMainHelper", "TEST_MAIN", false)
-	checkOutput(t, stdout, "Use \"cyphernetes [command] --help\" for more information about a command.", "Execute()", false)
+	checkOutput(t, stdout, "Use \"cyphercloud [command] --help\" for more information about a command.", "Execute()", false)
 }
 
 func TestMainHelper(t *testing.T) {

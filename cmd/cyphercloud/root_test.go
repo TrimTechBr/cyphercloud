@@ -55,7 +55,7 @@ func TestExecuteNoArgs(t *testing.T) {
 	output := buf.String()
 
 	// Check if the output contains expected content
-	expectedContent := "Use \"cyphernetes [command] --help\" for more information about a command."
+	expectedContent := "Use \"cyphercloud [command] --help\" for more information about a command."
 	if !strings.Contains(output, expectedContent) {
 		t.Errorf("Execute() output does not contain expected content.\nExpected: %s\nGot: %s", expectedContent, output)
 	}
