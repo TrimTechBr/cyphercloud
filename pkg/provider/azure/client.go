@@ -2,7 +2,6 @@ package azure
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resourcegraph/armresourcegraph"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/subscription/armsubscription"
@@ -26,7 +25,7 @@ func (a *subscriptionsClientAdapter) ListSubscriptions(ctx context.Context) ([]*
 	for pager.More() {
 		page, err := pager.NextPage(ctx)
 		if err != nil {
-			return nil, fmt.Errorf("listing subscriptions: %w", err)
+			return nil, err
 		}
 		subs = append(subs, page.Value...)
 	}

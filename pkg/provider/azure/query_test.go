@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resourcegraph/armresourcegraph"
 
 	"github.com/TrimTechBr/cyphercloud/pkg/provider"
@@ -100,6 +101,27 @@ func TestNativeQuery_MalformedRow(t *testing.T) {
 	}
 }
 
+func TestNativeQuery_TruncatedResult(t *testing.T) {
+	fake := &fakeResourceGraphClient{
+		resp: armresourcegraph.ClientResourcesResponse{
+			QueryResponse: armresourcegraph.QueryResponse{
+				Data:            []any{map[string]any{"id": "res1"}},
+				ResultTruncated: to.Ptr(armresourcegraph.ResultTruncatedTrue),
+				Count:           to.Ptr(int64(1000)),
+			},
+		},
+	}
+	p := &Provider{resourceGraph: fake}
+
+	_, err := p.NativeQuery(context.Background(), provider.CompiledQuery{
+		Raw:   "Resources",
+		Scope: provider.Scope{Contexts: []string{"sub-1"}},
+	})
+	if err == nil {
+		t.Fatal("expected error for truncated result, got nil")
+	}
+}
+
 func TestListResources_BuildsKQLAndReencodesRows(t *testing.T) {
 	fake := &fakeResourceGraphClient{
 		resp: armresourcegraph.ClientResourcesResponse{
@@ -131,6 +153,14 @@ func TestListResources_BuildsKQLAndReencodesRows(t *testing.T) {
 func TestKqlStringLiteral_EscapesSingleQuotes(t *testing.T) {
 	got := kqlStringLiteral("O'Brien")
 	want := `'O\'Brien'`
+	if got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestKqlStringLiteral_EscapesBackslashes(t *testing.T) {
+	got := kqlStringLiteral(`x/y\`)
+	want := `'x/y\\'`
 	if got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}

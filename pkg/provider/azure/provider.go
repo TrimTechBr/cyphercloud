@@ -1,3 +1,5 @@
+// Package azure implements provider.Provider and provider.NativeGraphQuerier
+// against Azure Resource Graph and the Azure Subscriptions API.
 package azure
 
 import (
