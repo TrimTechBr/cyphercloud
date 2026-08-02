@@ -6,7 +6,7 @@
 
 **Architecture:** One `Provider` struct wrapping two Azure SDK clients behind small package-local interfaces (`resourceGraphClient`, `subscriptionsClient`) so every behavior except SDK-client construction itself is unit-testable with fakes, no network required. `NativeQuery` is the single code path that talks to Azure; `ListResources` is a thin KQL-building wrapper around it.
 
-**Tech Stack:** Go 1.24, Azure SDK for Go (`azidentity`, `armresourcegraph`, `armsubscription`).
+**Tech Stack:** Go 1.25 (see Global Constraints — bumped from 1.24 during Task 1), Azure SDK for Go (`azidentity`, `armresourcegraph`, `armsubscription`).
 
 ## Global Constraints
 
@@ -76,7 +76,7 @@ go get github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resourcegraph/armre
 go get github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/subscription/armsubscription@latest
 go mod tidy
 ```
-Expected: `go.mod` gains three new `require` entries (plus transitive `azcore`/`internal` entries), `go.sum` updates, no errors.
+Expected: `go.mod` gains three new direct `require` entries (plus transitive `azcore`/`internal`/MSAL/JWT entries) and its `go` directive moves from `1.24.0` to `1.25.0` (`azidentity` requires it — see Global Constraints). `go mod tidy` also prunes this repo's pre-existing, already-dead Kubernetes-era dependencies (k8s.io/*, sigs.k8s.io/controller-runtime, onsi/ginkgo, onsi/gomega, google/gnostic, gobwas/glob, and others) — leftovers from before the `remove-kubernetes-provider` sub-project that nobody had run `go mod tidy` against since. This is a much larger `go.sum` diff than "three new entries" suggests; verify via `grep` that nothing in the repo still imports the pruned packages before trusting it, same as Task 1's implementer did.
 
 - [ ] **Step 2: Write the failing test**
 
