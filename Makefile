@@ -6,7 +6,7 @@ VERSION ?= dev
 CORE_COVERAGE_MIN ?= 80.0
 
 # Define the default make target
-all: operator-manifests bt
+all: bt
 	@echo "🎉 Done!"
 
 # Build then Test
@@ -56,25 +56,12 @@ test-e2e:
 	go install github.com/onsi/ginkgo/v2/ginkgo@latest
 	ginkgo -v ./pkg/core/e2e
 
-operator-manifests:
-	@echo "🤖 Creating operator manifests..."
-	$(MAKE) -C operator deployment-manifests > /dev/null
-
-operator-docker-build:
-	@echo "🐳 Building operator docker image..."
-	$(MAKE) -C operator docker-build IMG=fatliverfreddy/cyphernetes-operator:latest > /dev/null
-
-operator-docker-push:
-	@echo "🐳 Pushing operator docker image..."
-	$(MAKE) -C operator docker-push IMG=fatliverfreddy/cyphernetes-operator:latest > /dev/null
-
 # Define how to clean the build
 clean:
 	@echo "💧 Cleaning..."
 	go clean -cache > /dev/null
 	rm -rf dist/
 	rm -rf coverage.out
-	rm -rf cmd/cyphernetes/manifests
 
 coverage:
 	mkdir -p .coverage
@@ -84,11 +71,6 @@ coverage:
 	go tool cover -html=.coverage/coverage.out -o .coverage/coverage.html
 	@echo "🌎 Opening coverage report in browser..."
 	open file://$$(pwd)/.coverage/coverage.html
-
-operator-test:
-	@echo "🤖 Testing operator..."
-	$(MAKE) -C operator test
-	$(MAKE) -C operator test-e2e
 
 web-build:
 	@echo "🌐 Building web interface..."
@@ -106,7 +88,7 @@ web-run: build
 
 # Define a phony target for the clean command to ensure it always runs
 .PHONY: clean core-coverage
-.SILENT: build test core-coverage gen-parser clean coverage operator operator-test operator-manifests operator-docker-build operator-docker-push web-build web-test
+.SILENT: build test core-coverage gen-parser clean coverage web-build web-test
 
 # Add a help command to list available targets
 help:
