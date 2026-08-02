@@ -47,8 +47,7 @@ var ShellCmd = &cobra.Command{
 			core.Namespace = namespace
 		}
 
-		// Initialize kubernetes before running the command
-		return initializeKubernetes()
+		return nil
 	},
 	Run: func(cmd *cobra.Command, args []string) {
 		showSplash()
@@ -71,6 +70,7 @@ var ShellCmd = &cobra.Command{
 
 var executor *core.QueryExecutor
 var execTime time.Duration
+
 // noopCompleter is a placeholder readline.AutoCompleter. The real
 // cloud-resource-aware autocomplete (CyphernetesCompleter, deleted with
 // autocomplete.go) has no equivalent until a real provider exists.
@@ -922,14 +922,6 @@ func describeRelationshipRule(input string) (string, error) {
 	return "", fmt.Errorf("relationship rules are not available — no provider configured yet")
 }
 
-// InitShell previously warmed the executor's resource-spec cache via
-// core.InitResourceSpecs, which was deleted along with the Tier 1 execution
-// engine. No replacement exists until a real provider is wired up.
-func InitShell() {
-	if executor == nil {
-		return
-	}
-}
 func showSplash() {
 	logDebug("Showing splash")
 	splash := `

@@ -29,7 +29,6 @@ func setupAPIRoutes(router *gin.Engine) {
 	api := router.Group("/api")
 	{
 		api.POST("/query", handleQuery)
-		api.GET("/convert-resource-name", handleConvertResourceName)
 		api.GET("/health", handleHealth)
 
 		api.GET("/config", handleGetConfig)
@@ -119,20 +118,6 @@ func handleHealth(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }
 
-func handleConvertResourceName(c *gin.Context) {
-	resourceName := c.Query("name")
-	if resourceName == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Resource name is required"})
-		return
-	}
-
-	_, err := newProvider()
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-}
-
 func handleSetConfig(c *gin.Context) {
 	var config struct {
 		DryRun *bool `json:"dryRun"`
@@ -161,4 +146,3 @@ func handleGetConfig(c *gin.Context) {
 		"dryRun": DryRun,
 	})
 }
-

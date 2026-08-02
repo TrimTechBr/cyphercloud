@@ -33,8 +33,7 @@ var queryCmd = &cobra.Command{
 		if f != "yaml" && f != "json" {
 			return fmt.Errorf("invalid value for --format: must be 'json' or 'yaml'")
 		}
-		// Initialize kubernetes before running the command
-		return initializeKubernetes()
+		return nil
 	},
 	Run: func(cmd *cobra.Command, args []string) {
 		provider, err := newProvider()

@@ -2,145 +2,27 @@ package main
 
 import (
 	"bytes"
-	"fmt"
 	"testing"
-
-	"github.com/avitaltamir/cyphernetes/pkg/core"
-	"github.com/avitaltamir/cyphernetes/pkg/provider"
 )
 
-// MockQueryExecutor implements the QueryExecutor interface
-type MockQueryExecutor struct {
-	ExecuteFunc func(expr *core.Expression, namespace string) (core.QueryResult, error)
-}
-
-func (m *MockQueryExecutor) Execute(expr *core.Expression, namespace string) (core.QueryResult, error) {
-	return m.ExecuteFunc(expr, namespace)
-}
-
-func (m *MockQueryExecutor) Provider() provider.Provider {
-	return &MockProvider{}
-}
-
-// Add a mock provider
-type MockProvider struct {
-	provider.Provider
-}
-
+// TestRunQuery previously table-drove five scenarios (new-executor error,
+// successful query, successful YAML query, parse error, execute error) by
+// mocking parseQuery/newQueryExecutor/executeMethod. But runQuery calls the
+// package-level newProvider() before any of those mockable seams are
+// reached, and newProvider() always errors until a real cloud provider
+// exists (see cmd/cyphernetes/api.go) — so every one of those scenarios
+// short-circuited on the same provider error and none of the mocked
+// downstream behavior was actually reachable. The seams themselves
+// (parseQuery/newQueryExecutor/executeMethod) stay in query.go for a future
+// real provider to exercise; this test just asserts the one path that's
+// reachable today.
 func TestRunQuery(t *testing.T) {
-	// Store original functions to restore later
-	originalParseQuery := parseQuery
-	originalNewQueryExecutor := newQueryExecutor
+	wantOut := "Error creating provider:  no provider configured yet — cloud provider support lands in a later sub-project\n"
 
-	// runQuery calls the package-level newProvider() before any of the
-	// mockable seams below (parseQuery/newQueryExecutor/executeMethod), and
-	// newProvider() always errors until a real cloud provider exists (see
-	// cmd/cyphernetes/api.go). So every case here now short-circuits on the
-	// same provider error, regardless of what parsing/execution behavior it
-	// sets up to mock — none of that downstream code is reachable today.
-	wantProviderErr := "Error creating provider:  no provider configured yet — cloud provider support lands in a later sub-project\n"
+	out := &bytes.Buffer{}
+	runQuery([]string{"MATCH (n:Pod)"}, out)
 
-	tests := []struct {
-		name            string
-		args            []string
-		setup           func()
-		wantOut         string
-		mockParseQuery  func(string) (*core.Expression, error)
-		mockExecute     func(*core.Expression, string) (core.QueryResult, error)
-		mockNewExecutor func(provider.Provider) (*core.QueryExecutor, error)
-	}{
-		{
-			name: "New executor error",
-			args: []string{"match (p:pods)"},
-			mockNewExecutor: func(p provider.Provider) (*core.QueryExecutor, error) {
-				return nil, fmt.Errorf("executor error")
-			},
-			wantOut: wantProviderErr,
-		},
-		{
-			name: "Successful query",
-			args: []string{"MATCH (n:Pod)"},
-			mockParseQuery: func(query string) (*core.Expression, error) {
-				return &core.Expression{}, nil
-			},
-			mockExecute: func(expr *core.Expression, namespace string) (core.QueryResult, error) {
-				return core.QueryResult{
-					Data: map[string]interface{}{
-						"test": "data",
-					},
-				}, nil
-			},
-			wantOut: wantProviderErr,
-		},
-		{
-			name: "Successful query in YAML format",
-			args: []string{"MATCH (n:Pod)"},
-			mockParseQuery: func(query string) (*core.Expression, error) {
-				return &core.Expression{}, nil
-			},
-			mockExecute: func(expr *core.Expression, namespace string) (core.QueryResult, error) {
-				core.OutputFormat = "yaml"
-				return core.QueryResult{
-					Data: map[string]interface{}{
-						"test": "data",
-					},
-				}, nil
-			},
-			wantOut: wantProviderErr,
-		},
-		{
-			name: "Parse query error",
-			args: []string{"INVALID QUERY"},
-			mockParseQuery: func(query string) (*core.Expression, error) {
-				return nil, fmt.Errorf("parse error")
-			},
-			wantOut: wantProviderErr,
-		},
-		{
-			name: "Execute error",
-			args: []string{"MATCH (n:Pod)"},
-			mockParseQuery: func(query string) (*core.Expression, error) {
-				return &core.Expression{}, nil
-			},
-			mockExecute: func(expr *core.Expression, namespace string) (core.QueryResult, error) {
-				return core.QueryResult{}, fmt.Errorf("execution error")
-			},
-			wantOut: wantProviderErr,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if tt.setup != nil {
-				tt.setup()
-			}
-
-			// Set up mocks for this test
-			if tt.mockParseQuery != nil {
-				parseQuery = tt.mockParseQuery
-			}
-			if tt.mockNewExecutor != nil {
-				newQueryExecutor = tt.mockNewExecutor
-			}
-			if tt.mockExecute != nil {
-				newQueryExecutor = func(p provider.Provider) (*core.QueryExecutor, error) {
-					return &core.QueryExecutor{}, nil
-				}
-				executeMethod = func(_ *core.QueryExecutor, expr *core.Expression, namespace string) (core.QueryResult, error) {
-					return tt.mockExecute(expr, namespace)
-				}
-			}
-
-			out := &bytes.Buffer{}
-			runQuery(tt.args, out)
-
-			if got := out.String(); got != tt.wantOut {
-				t.Errorf("unexpected output:\ngot:\n%s\nwant:\n%s", got, tt.wantOut)
-			}
-
-			// Reset mocks after test
-			parseQuery = originalParseQuery
-			newQueryExecutor = originalNewQueryExecutor
-		})
+	if got := out.String(); got != wantOut {
+		t.Errorf("unexpected output:\ngot:\n%s\nwant:\n%s", got, wantOut)
 	}
 }

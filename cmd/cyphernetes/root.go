@@ -147,12 +147,6 @@ func validateGlobalFlags(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-// initializeKubernetes initializes kubernetes context - call this in commands that need k8s
-func initializeKubernetes() error {
-	// Add any kubernetes initialization code here
-	return nil
-}
-
 func logDebug(v ...interface{}) {
 	if core.LogLevel == "debug" {
 		fmt.Println(append([]interface{}{"[DEBUG] "}, v...)...)
