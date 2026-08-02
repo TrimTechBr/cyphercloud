@@ -6,6 +6,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resourcegraph/armresourcegraph"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/subscription/armsubscription"
+
+	"github.com/TrimTechBr/cyphercloud/pkg/provider"
 )
 
 type Provider struct {
@@ -32,10 +34,7 @@ func New() (*Provider, error) {
 	}, nil
 }
 
-// TODO(tasks 2-4): restore compile-time interface assertions once Provider implements
-// ResolveResourceType, ListResources, ListScopes, and NativeQuery:
-//
-//	var (
-//		_ provider.Provider           = (*Provider)(nil)
-//		_ provider.NativeGraphQuerier = (*Provider)(nil)
-//	)
+var (
+	_ provider.Provider           = (*Provider)(nil)
+	_ provider.NativeGraphQuerier = (*Provider)(nil)
+)
