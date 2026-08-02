@@ -338,11 +338,23 @@ native query support is actually in scope."
 
 ### Task 5: Delete obsolete tests
 
+**Post-implementation note:** this section assumed `query_test.go` had content unrelated to
+kind resolution worth keeping, and didn't anticipate `engine_test.go`. Neither assumption held.
+Task 4 emptied `pkg/core/query.go` to just `package core`, and `query_test.go`'s entire content
+(`MockRelationshipResolver` + `TestRewriteQueryForKindlessNodes`) tested only the deleted
+`rewriteQueryForKindlessNodes` — nothing was left to keep, so the whole file was deleted rather
+than trimmed. That, in turn, left `engine_test.go`'s `MockProvider` (a mock implementing the old
+Kubernetes-shaped `Provider` interface) with zero remaining consumers and no longer
+type-checking against the current interface — it was removed, keeping `engine_test.go`'s one
+real test (`TestJsonPath`, unrelated to Kubernetes). Verified: both changes were necessary for
+`go vet ./pkg/core/...` to pass, not scope creep.
+
 **Files:**
 - Delete: `pkg/core/e2e/` (entire directory)
 - Delete: `pkg/core/execution_hardening_test.go`, `execution_paths_test.go`,
-  `helper_hardening_test.go`, `kind_resolution_test.go`, `relationship_test.go`
-- Modify: `pkg/core/query_test.go`
+  `helper_hardening_test.go`, `kind_resolution_test.go`, `relationship_test.go`,
+  `query_test.go` (deleted whole, not trimmed — see note above)
+- Modify: `pkg/core/engine_test.go` (remove the dead `MockProvider`, keep `TestJsonPath`)
 
 **Interfaces:**
 - Consumes: nothing new.
