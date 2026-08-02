@@ -143,8 +143,9 @@ func handleSetConfig(c *gin.Context) {
 		return
 	}
 
-	// Update dry run mode if provided. Dry-run is applied per query execution
-	// (see WithDryRun where queries are run), so we only store the flag here.
+	// Update dry run mode if provided. We only store the flag here; nothing
+	// currently reads it back (dry-run application was removed with the
+	// Kubernetes-specific execution engine).
 	if config.DryRun != nil {
 		DryRun = *config.DryRun
 	}

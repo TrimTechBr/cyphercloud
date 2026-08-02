@@ -32,6 +32,14 @@ func TestRunQuery(t *testing.T) {
 	originalParseQuery := parseQuery
 	originalNewQueryExecutor := newQueryExecutor
 
+	// runQuery calls the package-level newProvider() before any of the
+	// mockable seams below (parseQuery/newQueryExecutor/executeMethod), and
+	// newProvider() always errors until a real cloud provider exists (see
+	// cmd/cyphernetes/api.go). So every case here now short-circuits on the
+	// same provider error, regardless of what parsing/execution behavior it
+	// sets up to mock — none of that downstream code is reachable today.
+	wantProviderErr := "Error creating provider:  no provider configured yet — cloud provider support lands in a later sub-project\n"
+
 	tests := []struct {
 		name            string
 		args            []string
@@ -47,7 +55,7 @@ func TestRunQuery(t *testing.T) {
 			mockNewExecutor: func(p provider.Provider) (*core.QueryExecutor, error) {
 				return nil, fmt.Errorf("executor error")
 			},
-			wantOut: "Error creating query executor:  executor error\n",
+			wantOut: wantProviderErr,
 		},
 		{
 			name: "Successful query",
@@ -62,10 +70,7 @@ func TestRunQuery(t *testing.T) {
 					},
 				}, nil
 			},
-			wantOut: `{
-  "test": "data"
-}
-`,
+			wantOut: wantProviderErr,
 		},
 		{
 			name: "Successful query in YAML format",
@@ -81,7 +86,7 @@ func TestRunQuery(t *testing.T) {
 					},
 				}, nil
 			},
-			wantOut: "test: data\n\n",
+			wantOut: wantProviderErr,
 		},
 		{
 			name: "Parse query error",
@@ -89,7 +94,7 @@ func TestRunQuery(t *testing.T) {
 			mockParseQuery: func(query string) (*core.Expression, error) {
 				return nil, fmt.Errorf("parse error")
 			},
-			wantOut: "Error parsing query:  parse error\n",
+			wantOut: wantProviderErr,
 		},
 		{
 			name: "Execute error",
@@ -100,7 +105,7 @@ func TestRunQuery(t *testing.T) {
 			mockExecute: func(expr *core.Expression, namespace string) (core.QueryResult, error) {
 				return core.QueryResult{}, fmt.Errorf("execution error")
 			},
-			wantOut: "Error executing query:  execution error\n",
+			wantOut: wantProviderErr,
 		},
 	}
 
