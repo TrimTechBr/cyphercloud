@@ -3,6 +3,7 @@ package config_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/avitaltamir/cyphernetes/pkg/config"
@@ -48,13 +49,8 @@ clouds:
 		t.Fatal("expected profiles.prod to be present")
 	}
 	want := []string{"sub-1", "sub-2"}
-	if len(prod.SubscriptionFilter) != len(want) {
+	if !slices.Equal(prod.SubscriptionFilter, want) {
 		t.Fatalf("SubscriptionFilter = %v, want %v", prod.SubscriptionFilter, want)
-	}
-	for i, v := range want {
-		if prod.SubscriptionFilter[i] != v {
-			t.Fatalf("SubscriptionFilter = %v, want %v", prod.SubscriptionFilter, want)
-		}
 	}
 }
 
@@ -65,6 +61,18 @@ func TestLoad_MissingFile(t *testing.T) {
 	}
 	if cfg.Current != "" {
 		t.Errorf("Current = %q, want empty for missing file", cfg.Current)
+	}
+}
+
+func TestLoad_UnreadableFile_ReturnsError(t *testing.T) {
+	// A directory can't be read as a file on any platform, which gives us a portable way to
+	// exercise Load's non-IsNotExist error branch without relying on OS-specific permission
+	// bits (chmod is unreliable for this on Windows).
+	dir := t.TempDir()
+
+	_, err := config.Load(dir)
+	if err == nil {
+		t.Fatal("expected an error when the config path is a directory, got nil")
 	}
 }
 
