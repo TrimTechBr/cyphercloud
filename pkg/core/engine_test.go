@@ -6,40 +6,7 @@ import (
 	"testing"
 
 	"github.com/AvitalTamir/jsonpath"
-	"github.com/avitaltamir/cyphernetes/pkg/provider"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 )
-
-// MockProvider implements the Provider interface for testing
-type MockProvider struct{}
-
-func (m *MockProvider) GetK8sResources(kind string, fieldSelector string, labelSelector string, namespace string) (interface{}, error) {
-	return []map[string]interface{}{}, nil
-}
-
-func (m *MockProvider) DeleteK8sResources(kind string, name string, namespace string, dryRun bool) error {
-	return nil
-}
-
-func (m *MockProvider) CreateK8sResource(kind string, name string, namespace string, spec interface{}, dryRun bool) error {
-	return nil
-}
-
-func (m *MockProvider) PatchK8sResource(kind string, name string, namespace string, patchJSON []byte, dryRun bool) error {
-	return nil
-}
-
-func (m *MockProvider) FindGVR(kind string) (schema.GroupVersionResource, error) {
-	return schema.GroupVersionResource{}, nil
-}
-
-func (m *MockProvider) GetOpenAPIResourceSpecs() (map[string][]string, error) {
-	return map[string][]string{}, nil
-}
-
-func (m *MockProvider) CreateProviderForContext(context string) (provider.Provider, error) {
-	return &MockProvider{}, nil
-}
 
 func TestJsonPath(t *testing.T) {
 	jsonString := `{
