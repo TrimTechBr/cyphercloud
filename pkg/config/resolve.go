@@ -45,7 +45,10 @@ func Resolve(opts ResolveOptions) (Selection, error) {
 		if opts.ProfileFlag != "" {
 			return Selection{Cloud: opts.CloudFlag, Profile: opts.ProfileFlag, ProfileExplicit: true}, nil
 		}
-		profile := defaultProfileFor(opts.CloudFlag, opts.LocalPath, opts.GlobalPath)
+		profile, err := defaultProfileFor(opts.CloudFlag, opts.LocalPath, opts.GlobalPath)
+		if err != nil {
+			return Selection{}, err
+		}
 		return Selection{Cloud: opts.CloudFlag, Profile: profile}, nil
 	}
 
@@ -53,7 +56,10 @@ func Resolve(opts ResolveOptions) (Selection, error) {
 		if envProfile := getenv("CYPHERCLOUD_PROFILE"); envProfile != "" {
 			return Selection{Cloud: envCloud, Profile: envProfile, ProfileExplicit: true}, nil
 		}
-		profile := defaultProfileFor(envCloud, opts.LocalPath, opts.GlobalPath)
+		profile, err := defaultProfileFor(envCloud, opts.LocalPath, opts.GlobalPath)
+		if err != nil {
+			return Selection{}, err
+		}
 		return Selection{Cloud: envCloud, Profile: profile}, nil
 	}
 
@@ -91,7 +97,10 @@ func resolveFromFile(path string) (Selection, bool, error) {
 		return Selection{}, false, fmt.Errorf("config file %s: %w", path, err)
 	}
 
-	return Selection{Cloud: cloud, Profile: profile}, true, nil
+	// A profile named by a config file's `current:` field was chosen on purpose by whoever
+	// wrote that file, just like an explicit --profile flag — so it gets the same typo
+	// protection in ResolveProfileConfig.
+	return Selection{Cloud: cloud, Profile: profile, ProfileExplicit: true}, true, nil
 }
 
 func splitCurrent(current string) (cloud, profile string, err error) {

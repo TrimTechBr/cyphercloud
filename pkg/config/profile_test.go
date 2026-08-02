@@ -163,3 +163,87 @@ func TestResolveProfileConfig_LocalPreferredOverGlobal(t *testing.T) {
 		t.Fatalf("got %+v, want SubscriptionFilter [local-sub] (local file should win)", pc)
 	}
 }
+
+func TestResolveProfileConfig_CurrentFileTypo_ReturnsError(t *testing.T) {
+	// current: azure/prd names a profile on purpose, same as an explicit --profile flag would —
+	// only "prod" is actually declared, so this should be treated as a likely typo, not silently
+	// fall back to an unfiltered ProfileConfig.
+	dir := t.TempDir()
+	local := filepath.Join(dir, "local-config")
+	content := `
+current: azure/prd
+clouds:
+  azure:
+    profiles:
+      prod:
+        subscription_filter:
+          - sub-1
+`
+	if err := os.WriteFile(local, []byte(content), 0o600); err != nil {
+		t.Fatalf("writing local config: %v", err)
+	}
+
+	sel, err := config.Resolve(config.ResolveOptions{
+		Getenv:    func(string) string { return "" },
+		LocalPath: local,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error resolving selection: %v", err)
+	}
+	if !sel.ProfileExplicit {
+		t.Fatal("expected ProfileExplicit to be true for a profile named by a config file's `current` field")
+	}
+
+	if _, err := config.ResolveProfileConfig(sel, local, ""); err == nil {
+		t.Fatal("expected an error for a `current:` profile that matches nothing declared, got nil")
+	}
+}
+
+func TestResolve_FlagCloudWithoutProfile_MalformedLocalConfig_ReturnsError(t *testing.T) {
+	dir := t.TempDir()
+	local := filepath.Join(dir, "local-config")
+	if err := os.WriteFile(local, []byte("clouds: [this is not valid: yaml"), 0o600); err != nil {
+		t.Fatalf("writing local config: %v", err)
+	}
+
+	_, err := config.Resolve(config.ResolveOptions{
+		CloudFlag: "azure",
+		Getenv:    func(string) string { return "" },
+		LocalPath: local,
+	})
+	if err == nil {
+		t.Fatal("expected an error when the local config file is malformed, got nil")
+	}
+}
+
+func TestResolveProfileConfig_MalformedLocalConfig_ReturnsError(t *testing.T) {
+	dir := t.TempDir()
+	local := filepath.Join(dir, "local-config")
+	if err := os.WriteFile(local, []byte("clouds: [this is not valid: yaml"), 0o600); err != nil {
+		t.Fatalf("writing local config: %v", err)
+	}
+
+	sel := config.Selection{Cloud: "azure", Profile: "default"}
+	_, err := config.ResolveProfileConfig(sel, local, "")
+	if err == nil {
+		t.Fatal("expected an error when the local config file is malformed, got nil")
+	}
+}
+
+func TestResolveProfileConfig_MalformedLocalConfig_DoesNotFallThroughToGlobal(t *testing.T) {
+	dir := t.TempDir()
+	local := filepath.Join(dir, "local-config")
+	global := filepath.Join(dir, "global-config")
+	if err := os.WriteFile(local, []byte("clouds: [this is not valid: yaml"), 0o600); err != nil {
+		t.Fatalf("writing local config: %v", err)
+	}
+	if err := os.WriteFile(global, []byte("clouds:\n  azure:\n    profiles:\n      default:\n        subscription_filter: [sub-1]\n"), 0o600); err != nil {
+		t.Fatalf("writing global config: %v", err)
+	}
+
+	sel := config.Selection{Cloud: "azure", Profile: "default"}
+	_, err := config.ResolveProfileConfig(sel, local, global)
+	if err == nil {
+		t.Fatal("expected the malformed local config to error rather than silently fall through to the global config")
+	}
+}
