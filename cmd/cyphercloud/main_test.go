@@ -21,7 +21,7 @@ func runTestCommand(t *testing.T, testName, envVar string, allowNonZeroExit bool
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok && allowNonZeroExit {
 			// A non-zero exit is expected here: newProvider() always errors
-			// (no cloud provider exists yet — see cmd/cyphernetes/api.go) and
+			// (no cloud provider exists yet — see cmd/cyphercloud/api.go) and
 			// this caller's command path calls os.Exit on that error.
 			_ = exitErr
 		} else {
@@ -64,7 +64,7 @@ func TestMainHelper(t *testing.T) {
 
 func TestCyphernetesShellNoFlag(t *testing.T) {
 	// newProvider() always errors until a real cloud provider exists (see
-	// cmd/cyphernetes/api.go), so the shell never reaches its prompt/help
+	// cmd/cyphercloud/api.go), so the shell never reaches its prompt/help
 	// text — it prints the provider error and returns instead.
 	stdout, _ := runTestCommand(t, "TestCyphernetesShellNoFlagHelper", "TEST_SHELL_NO_FLAG", false)
 	checkOutput(t, stdout, "Error creating provider: no provider configured yet", "\"cyphernetes shell\"", false)

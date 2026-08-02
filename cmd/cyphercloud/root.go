@@ -107,16 +107,16 @@ func init() {
 		Long: `To load completions:
 
 Bash:
-  $ source <(cyphernetes completion bash)
+  $ source <(cyphercloud completion bash)
 
 Zsh:
-  $ source <(cyphernetes completion zsh)
+  $ source <(cyphercloud completion zsh)
 
 fish:
-  $ cyphernetes completion fish | source
+  $ cyphercloud completion fish | source
 
 PowerShell:
-  PS> cyphernetes completion powershell | Out-String | Invoke-Expression
+  PS> cyphercloud completion powershell | Out-String | Invoke-Expression
 `,
 		ValidArgs: []string{"bash", "zsh", "fish", "powershell"},
 		Args:      cobra.ExactValidArgs(1),

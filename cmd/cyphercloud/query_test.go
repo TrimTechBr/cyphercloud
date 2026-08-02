@@ -10,7 +10,7 @@ import (
 // mocking parseQuery/newQueryExecutor/executeMethod. But runQuery calls the
 // package-level newProvider() before any of those mockable seams are
 // reached, and newProvider() always errors until a real cloud provider
-// exists (see cmd/cyphernetes/api.go) — so every one of those scenarios
+// exists (see cmd/cyphercloud/api.go) — so every one of those scenarios
 // short-circuited on the same provider error and none of the mocked
 // downstream behavior was actually reachable. The seams themselves
 // (parseQuery/newQueryExecutor/executeMethod) stay in query.go for a future

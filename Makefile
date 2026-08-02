@@ -51,11 +51,6 @@ core-coverage:
 		printf("pkg/core coverage %.1f%% meets %.1f%% floor\n", total, min); \
 	}'
 
-.PHONY: test-e2e
-test-e2e:
-	go install github.com/onsi/ginkgo/v2/ginkgo@latest
-	ginkgo -v ./pkg/core/e2e
-
 # Define how to clean the build
 clean:
 	@echo "💧 Cleaning..."
