@@ -16,12 +16,9 @@ import (
 
 	colorjson "github.com/TylerBrock/colorjson"
 	"github.com/avitaltamir/cyphernetes/pkg/core"
-	"github.com/avitaltamir/cyphernetes/pkg/provider/apiserver"
 	cobra "github.com/spf13/cobra"
 	"github.com/wader/readline"
 	"gopkg.in/yaml.v3"
-	_ "k8s.io/client-go/plugin/pkg/client/auth/oidc"
-	"k8s.io/client-go/tools/clientcmd"
 )
 
 //go:embed default_macros.txt
@@ -57,9 +54,7 @@ var ShellCmd = &cobra.Command{
 		showSplash()
 
 		// Create provider with context config
-		provider, err := apiserver.NewAPIServerProviderWithOptions(&apiserver.APIServerProviderConfig{
-			Context: core.KubeContext,
-		})
+		provider, err := newProvider()
 		if err != nil {
 			fmt.Printf("Error creating provider: %v\n", err)
 			return
@@ -142,34 +137,12 @@ func getCurrentContext() (string, string, error) {
 	return getCurrentContextFunc()
 }
 
+// getCurrentContextFromConfig previously read the current context/namespace
+// from kubeconfig. With the Kubernetes-specific provider removed, there is no
+// kubeconfig to read; return empty values instead of erroring so the shell
+// still starts and renders its prompt (context/namespace just show as empty).
 func getCurrentContextFromConfig() (string, string, error) {
-	loadingRules := clientcmd.NewDefaultClientConfigLoadingRules()
-	configOverrides := &clientcmd.ConfigOverrides{}
-	if core.KubeContext != "" {
-		configOverrides.CurrentContext = core.KubeContext
-	}
-	kubeConfig := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(loadingRules, configOverrides)
-
-	config, err := kubeConfig.RawConfig()
-	if err != nil {
-		return "", "", fmt.Errorf("error getting current context from kubeconfig: %v", err)
-	}
-
-	// Honor an explicit --context override, falling back to the kubeconfig's
-	// current-context when no override is set.
-	currentContextName := config.CurrentContext
-	if core.KubeContext != "" {
-		currentContextName = core.KubeContext
-	}
-	currentContext, exists := config.Contexts[currentContextName]
-	if !exists {
-		return "", "", fmt.Errorf("context %s does not exist in kubeconfig", currentContextName)
-	}
-
-	namespace := currentContext.Namespace
-	// We don't set a default namespace here, as it wasn't in the original code
-
-	return currentContextName, namespace, nil
+	return "", "", nil
 }
 
 type syntaxHighlighter struct {
@@ -381,10 +354,8 @@ type Listener interface {
 }
 
 func initAndRunShell(_ *cobra.Command, _ []string) {
-	// Create the API server provider
-	p, err := apiserver.NewAPIServerProviderWithOptions(&apiserver.APIServerProviderConfig{
-		Context: core.KubeContext,
-	})
+	// Create the provider
+	p, err := newProvider()
 	if err != nil {
 		fmt.Println("Error creating provider:", err)
 		os.Exit(1)
@@ -639,8 +610,9 @@ func initAndRunShell(_ *cobra.Command, _ []string) {
 				fmt.Println("Graph layout: Top to Bottom")
 			}
 		} else if input == "\\dr" {
-			// Toggle dry-run mode. Dry-run is applied per query execution
-			// (see WithDryRun below), so we only need to flip the flag here.
+			// Toggle dry-run mode. The flag is currently unused by Execute
+			// (no provider is wired up to mutate anything yet); flip it here
+			// so it's ready once a real provider consumes it.
 			DryRun = !DryRun
 			fmt.Printf("Dry-run mode: %t\n\n", DryRun)
 		} else if input == "\\rr" {
@@ -831,7 +803,7 @@ func executeStatement(query string) (string, error) {
 		return "", fmt.Errorf("error parsing query >> %s", err)
 	}
 
-	results, err := executor.Execute(ast, core.Namespace, core.WithDryRun(DryRun))
+	results, err := executor.Execute(ast, core.Namespace)
 	if err != nil {
 		return "", fmt.Errorf("error executing query >> %s", err)
 	}
@@ -936,38 +908,26 @@ func wrapInColor(input string, color int) string {
 	return fmt.Sprintf("\033[%dm%s\033[0m", color, input)
 }
 
+// listRelationshipRules and describeRelationshipRule backed the shell's \rr
+// and \rl commands via core.GetRelationshipRules, which was deleted along
+// with the Kubernetes-specific Tier 1 execution engine (ownerReferences/label
+// based matching). No generic equivalent exists yet, so both stub out with a
+// clear error rather than being removed outright — same pattern as
+// newProvider().
 func listRelationshipRules() (string, error) {
-	rules := core.Map(core.GetRelationshipRules(), func(rule core.RelationshipRule, _ int) core.RelationshipType { return rule.Relationship })
-
-	serializedRules, err := json.MarshalIndent(rules, "", "  ")
-	if err != nil {
-		return "", err
-	}
-
-	return string(serializedRules), nil
+	return "", fmt.Errorf("relationship rules are not available — no provider configured yet")
 }
 
 func describeRelationshipRule(input string) (string, error) {
-	rule, ok := core.Find(core.GetRelationshipRules(), func(rule core.RelationshipRule) bool { return string(rule.Relationship) == input })
-	if !ok {
-		return "", fmt.Errorf("relationship rule '%s' not found", input)
-	}
-
-	serializedRule, err := json.Marshal(rule)
-	if err != nil {
-		return "", err
-	}
-
-	return string(serializedRule), nil
+	return "", fmt.Errorf("relationship rules are not available — no provider configured yet")
 }
 
+// InitShell previously warmed the executor's resource-spec cache via
+// core.InitResourceSpecs, which was deleted along with the Tier 1 execution
+// engine. No replacement exists until a real provider is wired up.
 func InitShell() {
 	if executor == nil {
 		return
-	}
-
-	if err := core.InitResourceSpecs(executor.Provider()); err != nil {
-		fmt.Printf("Error initializing resource specs: %v\n", err)
 	}
 }
 func showSplash() {

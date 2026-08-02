@@ -3,18 +3,14 @@ package main
 import (
 	"bytes"
 	_ "embed"
-	"encoding/json"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/avitaltamir/cyphernetes/pkg/core"
 	"github.com/wader/readline"
-	_ "k8s.io/client-go/plugin/pkg/client/auth/oidc"
 )
 
 func TestShellPrompt(t *testing.T) {
@@ -405,153 +401,30 @@ func TestExecuteMacro(t *testing.T) {
 	}
 }
 
+// listRelationshipRules and describeRelationshipRule are stubs (relationship
+// rules were part of the deleted Kubernetes-specific Tier 1 execution
+// engine) — both now always return an error until a real provider exists.
 func Test_listRelationshipRules(t *testing.T) {
-	tests := []struct {
-		name    string
-		want    bool
-		wantErr bool
-	}{
-		{
-			name:    "Success",
-			want:    true,
-			wantErr: false,
-		},
+	if _, err := listRelationshipRules(); err == nil {
+		t.Error("listRelationshipRules() expected an error (no provider configured), got nil")
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := listRelationshipRules()
-			if (err != nil) != tt.wantErr {
-				t.Errorf("listRelationshipRules() error = %v, wantErr %v", err, tt.wantErr)
-				return
-			}
-			if validateJSONArray(got) != tt.want {
-				t.Errorf("listRelationshipRules() = %v, invalid json", got)
-			}
-		})
-	}
-}
-
-func validateJSONArray(input string) bool {
-	// Check if this is a valid JSON array
-	var items []string
-	if err := json.Unmarshal([]byte(input), &items); err != nil {
-		return false
-	}
-
-	// Regular expression pattern to validate each item
-	// Format: "ALPHANUMERIC_WITH_UNDERSCORES" or "ALPHANUMERIC_WITH_UNDERSCORES_AND_INSPEC"
-	pattern := `^[A-Z]+(_[A-Z]+)*(?:_INSPEC_[A-Z]+)?$`
-	re := regexp.MustCompile(pattern)
-
-	for _, item := range items {
-		if !re.MatchString(item) {
-			return false
-		}
-	}
-
-	return true
 }
 
 func Test_describeRelationshipRule(t *testing.T) {
-	type args struct {
-		input string
-	}
-	tests := []struct {
-		name    string
-		args    args
-		want    string
-		wantErr bool
-	}{
-		{
-			name:    string(core.GetRelationshipRules()[0].Relationship),
-			args:    args{input: string(core.GetRelationshipRules()[0].Relationship)},
-			want:    "{\"KindA\":\"pods\",\"KindB\":\"replicasets\",\"Relationship\":\"REPLICASET_OWN_POD\",\"MatchCriteria\":[{\"FieldA\":\"$.metadata.ownerReferences[].name\",\"FieldB\":\"$.metadata.name\",\"ComparisonType\":\"ExactMatch\",\"DefaultProps\":null}]}",
-			wantErr: false,
-		},
-		{
-			name:    "non-existatnt",
-			args:    args{input: "non-existatnt"},
-			wantErr: true,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := describeRelationshipRule(tt.args.input)
-			if (err != nil) != tt.wantErr {
-				t.Errorf("describeRelationshipRule() error = %v, wantErr %v", err, tt.wantErr)
-				return
-			}
-			if got != tt.want {
-				t.Errorf("describeRelationshipRule() = %v, want %v", got, tt.want)
-			}
-		})
+	if _, err := describeRelationshipRule("anything"); err == nil {
+		t.Error("describeRelationshipRule() expected an error (no provider configured), got nil")
 	}
 }
 
-const shellTestKubeconfig = `apiVersion: v1
-kind: Config
-current-context: ctx-a
-clusters:
-- name: cluster-a
-  cluster:
-    server: https://server-a.example.com
-- name: cluster-b
-  cluster:
-    server: https://server-b.example.com
-contexts:
-- name: ctx-a
-  context:
-    cluster: cluster-a
-    user: user-a
-    namespace: ns-a
-- name: ctx-b
-  context:
-    cluster: cluster-b
-    user: user-b
-    namespace: ns-b
-users:
-- name: user-a
-  user:
-    token: token-a
-- name: user-b
-  user:
-    token: token-b
-`
-
-func TestGetCurrentContextFromConfigHonorsKubeContext(t *testing.T) {
-	dir := t.TempDir()
-	kubeconfigPath := filepath.Join(dir, "config")
-	if err := os.WriteFile(kubeconfigPath, []byte(shellTestKubeconfig), 0o600); err != nil {
-		t.Fatalf("failed to write temp kubeconfig: %v", err)
+// getCurrentContextFromConfig no longer reads kubeconfig (the Kubernetes
+// provider is gone) — it's a stub that always returns empty values so the
+// shell still starts and renders its prompt.
+func TestGetCurrentContextFromConfigStub(t *testing.T) {
+	gotContext, gotNs, err := getCurrentContextFromConfig()
+	if err != nil {
+		t.Fatalf("getCurrentContextFromConfig() returned error: %v", err)
 	}
-	t.Setenv("KUBECONFIG", kubeconfigPath)
-
-	originalKubeContext := core.KubeContext
-	defer func() { core.KubeContext = originalKubeContext }()
-
-	tests := []struct {
-		name        string
-		kubeContext string
-		wantContext string
-		wantNs      string
-	}{
-		{"defaults to current-context", "", "ctx-a", "ns-a"},
-		{"honors --context override", "ctx-b", "ctx-b", "ns-b"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			core.KubeContext = tt.kubeContext
-			gotContext, gotNs, err := getCurrentContextFromConfig()
-			if err != nil {
-				t.Fatalf("getCurrentContextFromConfig() returned error: %v", err)
-			}
-			if gotContext != tt.wantContext {
-				t.Errorf("context = %q, want %q", gotContext, tt.wantContext)
-			}
-			if gotNs != tt.wantNs {
-				t.Errorf("namespace = %q, want %q", gotNs, tt.wantNs)
-			}
-		})
+	if gotContext != "" || gotNs != "" {
+		t.Errorf("getCurrentContextFromConfig() = (%q, %q), want (\"\", \"\")", gotContext, gotNs)
 	}
 }

@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/avitaltamir/cyphernetes/pkg/core"
-	"github.com/avitaltamir/cyphernetes/pkg/provider/apiserver"
 	"github.com/gin-gonic/gin"
 	"github.com/spf13/cobra"
 )
@@ -83,11 +82,8 @@ func runWeb(cmd *cobra.Command, args []string) {
 
 	url := fmt.Sprintf("http://localhost:%s", port)
 
-	// Create the API server provider
-	providerConfig := &apiserver.APIServerProviderConfig{
-		Context: core.KubeContext,
-	}
-	provider, err := apiserver.NewAPIServerProviderWithOptions(providerConfig)
+	// Create the provider
+	provider, err := newProvider()
 	if err != nil {
 		fmt.Printf("Error creating provider: %v\n", err)
 		os.Exit(1)

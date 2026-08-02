@@ -11,11 +11,17 @@ import (
 	"strings"
 
 	"github.com/avitaltamir/cyphernetes/pkg/core"
-	"github.com/avitaltamir/cyphernetes/pkg/provider/apiserver"
+	"github.com/avitaltamir/cyphernetes/pkg/provider"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 	"gopkg.in/yaml.v3"
 )
+
+// newProvider returns an error until a real cloud provider is wired up — that
+// lands in a later sub-project.
+func newProvider() (provider.Provider, error) {
+	return nil, fmt.Errorf("no provider configured yet — cloud provider support lands in a later sub-project")
+}
 
 var (
 	Version             = "dev"
@@ -60,11 +66,8 @@ var rootCmd = &cobra.Command{
 }
 
 func runQuery(args []string, w io.Writer) {
-	// Create the API server provider
-	p, err := apiserver.NewAPIServerProviderWithOptions(&apiserver.APIServerProviderConfig{
-		QuietMode: true,
-		Context:   core.KubeContext,
-	})
+	// Create the provider
+	p, err := newProvider()
 	if err != nil {
 		fmt.Fprintln(w, "Error creating provider: ", err)
 		return
@@ -75,11 +78,6 @@ func runQuery(args []string, w io.Writer) {
 	if err != nil {
 		fmt.Fprintln(w, "Error creating query executor: ", err)
 		return
-	}
-
-	// Initialize resource specs
-	if err := core.InitResourceSpecs(executor.Provider()); err != nil {
-		fmt.Printf("Error initializing resource specs: %v\n", err)
 	}
 
 	// Get the query string
@@ -109,7 +107,7 @@ func runQuery(args []string, w io.Writer) {
 	}
 
 	// Execute the query against the Kubernetes API.
-	results, err := executor.Execute(ast, core.Namespace, core.WithDryRun(DryRun))
+	results, err := executor.Execute(ast, core.Namespace)
 	if err != nil {
 		fmt.Fprintln(w, "Error executing query: ", err)
 		return
