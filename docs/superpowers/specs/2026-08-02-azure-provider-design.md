@@ -74,7 +74,7 @@ func New() (*Provider, error) {
     if err != nil {
         return nil, fmt.Errorf("creating Resource Graph client: %w", err)
     }
-    subClient, err := armsubscriptions.NewClient(cred, nil)
+    subClient, err := armsubscription.NewSubscriptionsClient(cred, nil)
     if err != nil {
         return nil, fmt.Errorf("creating Subscriptions client: %w", err)
     }
@@ -86,10 +86,16 @@ func New() (*Provider, error) {
 ```
 
 `armresourcegraph.Client` satisfies `resourceGraphClient` structurally (no adapter needed — its
-`Resources` method already matches). `armsubscriptions.Client` does not directly satisfy
-`subscriptionsClient` (its `NewListPager` returns a pager, not a plain slice), so
+`Resources` method already matches). `armsubscription.SubscriptionsClient` does not directly
+satisfy `subscriptionsClient` (its `NewListPager` returns a pager, not a plain slice), so
 `subscriptionsClientAdapter` wraps it and drains the pager internally — keeping the *interface*
 simple (one synchronous call) even though the real implementation paginates.
+
+Note on package naming: the Subscriptions client lives in the singular-named package
+`github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/subscription/armsubscription` (confirmed
+against the SDK's published docs) — easy to mistype as the plural `armsubscriptions`, which does
+not exist. The exported type itself is still named `SubscriptionsClient` (plural), constructed via
+`armsubscription.NewSubscriptionsClient(cred, nil)`, not `armsubscription.NewClient(...)`.
 
 ### Testable client interfaces
 
@@ -99,15 +105,15 @@ type resourceGraphClient interface {
 }
 
 type subscriptionsClient interface {
-    ListSubscriptions(ctx context.Context) ([]*armsubscriptions.Subscription, error)
+    ListSubscriptions(ctx context.Context) ([]*armsubscription.Subscription, error)
 }
 
 type subscriptionsClientAdapter struct {
-    client *armsubscriptions.Client
+    client *armsubscription.SubscriptionsClient
 }
 
-func (a *subscriptionsClientAdapter) ListSubscriptions(ctx context.Context) ([]*armsubscriptions.Subscription, error) {
-    var subs []*armsubscriptions.Subscription
+func (a *subscriptionsClientAdapter) ListSubscriptions(ctx context.Context) ([]*armsubscription.Subscription, error) {
+    var subs []*armsubscription.Subscription
     pager := a.client.NewListPager(nil)
     for pager.More() {
         page, err := pager.NextPage(ctx)
