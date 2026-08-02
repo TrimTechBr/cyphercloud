@@ -7,7 +7,7 @@
             "type": "go",
             "request": "launch",
             "mode": "debug",
-            "program": "${workspaceFolder}/cmd/cyphernetes",
+            "program": "${workspaceFolder}/cmd/cyphercloud",
             "args": ["shell"],
             "console": "integratedTerminal"
         },
@@ -16,7 +16,7 @@
             "type": "go",
             "request": "launch",
             "mode": "debug",
-            "program": "${workspaceFolder}/cmd/cyphernetes",
+            "program": "${workspaceFolder}/cmd/cyphercloud",
             "args": ["query", "MATCH (p:pod) RETURN count{p}"],
             "console": "integratedTerminal"
         },
@@ -25,7 +25,7 @@
             "type": "go",
             "request": "launch",
             "mode": "test",
-            "program": "${workspaceFolder}/cmd/cyphernetes",
+            "program": "${workspaceFolder}/cmd/cyphercloud",
             "args": ["-test.v"],
             "showLog": true
         },
@@ -34,7 +34,7 @@
             "type": "go",
             "request": "launch",
             "mode": "debug",
-            "program": "${workspaceFolder}/cmd/cyphernetes",
+            "program": "${workspaceFolder}/cmd/cyphercloud",
             "args": ["completion", "bash"],
             "console": "integratedTerminal"
         },

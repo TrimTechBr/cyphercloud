@@ -1,5 +1,5 @@
 # Define the binary name
-BINARY_NAME=cyphernetes
+BINARY_NAME=cyphercloud
 TARGET_KERNELS=darwin linux windows
 TARGET_ARCHS=amd64 arm64
 VERSION ?= dev
@@ -15,18 +15,18 @@ bt: build test
 # Define how to build the project
 build: web-build
 	@echo "👷 Building ${BINARY_NAME}..."
-	(cd cmd/cyphernetes && go build -o ${BINARY_NAME} -ldflags "-X main.Version=${VERSION}" > /dev/null)
+	(cd cmd/cyphercloud && go build -o ${BINARY_NAME} -ldflags "-X main.Version=${VERSION}" > /dev/null)
 	mkdir -p dist/
-	mv cmd/cyphernetes/${BINARY_NAME} dist/cyphernetes
+	mv cmd/cyphercloud/${BINARY_NAME} dist/cyphercloud
 
 build-all-platforms:
 	@echo "👷 Building ${BINARY_NAME}..."
 	@for kernel in $(TARGET_KERNELS); do \
 		for arch in $(TARGET_ARCHS); do \
 			echo "   - $$kernel/$$arch"; \
-			cd cmd/cyphernetes && GOOS=$$kernel GOARCH=$$arch go build -o ${BINARY_NAME} -ldflags "-X main.Version=${VERSION}" > /dev/null; \
+			cd cmd/cyphercloud && GOOS=$$kernel GOARCH=$$arch go build -o ${BINARY_NAME} -ldflags "-X main.Version=${VERSION}" > /dev/null; \
 			mkdir -p ../../dist/; \
-			mv ${BINARY_NAME} ../../dist/cyphernetes-$$kernel-$$arch; \
+			mv ${BINARY_NAME} ../../dist/cyphercloud-$$kernel-$$arch; \
 			cd ../..; \
 		done; \
 	done
@@ -65,7 +65,7 @@ clean:
 
 coverage:
 	mkdir -p .coverage
-	@echo "🧪 Generating coverage report for cmd/cyphernetes..."
+	@echo "🧪 Generating coverage report for cmd/cyphercloud..."
 	go test ./... -coverprofile=.coverage/coverage.out
 	go tool cover -func=.coverage/coverage.out | sed 's/^/   /g'
 	go tool cover -html=.coverage/coverage.out -o .coverage/coverage.html
@@ -76,15 +76,15 @@ web-build:
 	@echo "🌐 Building web interface..."
 	cd web && pnpm install > /dev/null && pnpm run build > /dev/null
 	@echo "📦 Copying web artifacts..."
-	rm -rf cmd/cyphernetes/web
-	cp -r web/dist cmd/cyphernetes/web
+	rm -rf cmd/cyphercloud/web
+	cp -r web/dist cmd/cyphercloud/web
 
 web-test:
 	@echo "🧪 Running web tests..."
 	cd web && pnpm install && pnpm test
 
 web-run: build
-	./dist/cyphernetes web
+	./dist/cyphercloud web
 
 # Define a phony target for the clean command to ensure it always runs
 .PHONY: clean core-coverage

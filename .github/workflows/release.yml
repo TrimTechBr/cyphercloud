@@ -39,8 +39,8 @@ jobs:
         GITHUB_TOKEN: ${{ secrets.PACKAGES_PUSH_TOKEN }}
       with:
         upload_url: ${{ steps.create_release.outputs.upload_url }} # This pulls from the CREATE RELEASE step above, referencing it's ID to get its outputs object, which include a `upload_url`. See this blog post for more info: https://jasonet.co/posts/new-features-of-github-actions/#passing-data-to-future-steps
-        asset_path: ./dist/cyphernetes-linux-amd64
-        asset_name: cyphernetes-linux-amd64
+        asset_path: ./dist/cyphercloud-linux-amd64
+        asset_name: cyphercloud-linux-amd64
         asset_content_type: application/octet-stream
     - name: Upload Release Asset - Linux ARM64
       uses: actions/upload-release-asset@v1
@@ -48,8 +48,8 @@ jobs:
         GITHUB_TOKEN: ${{ secrets.PACKAGES_PUSH_TOKEN }}
       with:
         upload_url: ${{ steps.create_release.outputs.upload_url }}
-        asset_path: ./dist/cyphernetes-linux-arm64
-        asset_name: cyphernetes-linux-arm64
+        asset_path: ./dist/cyphercloud-linux-arm64
+        asset_name: cyphercloud-linux-arm64
         asset_content_type: application/octet-stream
 
     - name: Upload Release Asset - Darwin AMD64
@@ -58,8 +58,8 @@ jobs:
         GITHUB_TOKEN: ${{ secrets.PACKAGES_PUSH_TOKEN }}
       with:
         upload_url: ${{ steps.create_release.outputs.upload_url }}
-        asset_path: ./dist/cyphernetes-darwin-amd64
-        asset_name: cyphernetes-darwin-amd64
+        asset_path: ./dist/cyphercloud-darwin-amd64
+        asset_name: cyphercloud-darwin-amd64
         asset_content_type: application/octet-stream
 
     - name: Upload Release Asset - Darwin ARM64
@@ -68,8 +68,8 @@ jobs:
         GITHUB_TOKEN: ${{ secrets.PACKAGES_PUSH_TOKEN }}
       with:
         upload_url: ${{ steps.create_release.outputs.upload_url }}
-        asset_path: ./dist/cyphernetes-darwin-arm64
-        asset_name: cyphernetes-darwin-arm64
+        asset_path: ./dist/cyphercloud-darwin-arm64
+        asset_name: cyphercloud-darwin-arm64
         asset_content_type: application/octet-stream
     - name: Upload Release Asset - Windows AMD64
       uses: actions/upload-release-asset@v1
@@ -77,8 +77,8 @@ jobs:
         GITHUB_TOKEN: ${{ secrets.PACKAGES_PUSH_TOKEN }}
       with:
         upload_url: ${{ steps.create_release.outputs.upload_url }}
-        asset_path: ./dist/cyphernetes-windows-amd64
-        asset_name: cyphernetes-windows-amd64.exe
+        asset_path: ./dist/cyphercloud-windows-amd64
+        asset_name: cyphercloud-windows-amd64.exe
         asset_content_type: application/octet-stream
 
     - name: Upload Release Asset - Windows ARM64
@@ -87,6 +87,6 @@ jobs:
         GITHUB_TOKEN: ${{ secrets.PACKAGES_PUSH_TOKEN }}
       with:
         upload_url: ${{ steps.create_release.outputs.upload_url }}
-        asset_path: ./dist/cyphernetes-windows-arm64
-        asset_name: cyphernetes-windows-arm64.exe
+        asset_path: ./dist/cyphercloud-windows-arm64
+        asset_name: cyphercloud-windows-arm64.exe
         asset_content_type: application/octet-stream
