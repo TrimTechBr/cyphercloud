@@ -82,8 +82,21 @@ The full CypherCloud rewrite is sequenced as five sub-projects:
 
 Confirmed by grep — none of these reference Kubernetes packages, `GvrCache`, `ResourceSpecs`,
 or any symbol being deleted: `pkg/core/lexer.go`, `parser.go`, `types.go`, `temporal.go`,
-`jsonpath.go`, `columnar.go`, `query.go` (minus the one kindless-rewriting test noted above),
-`graph.go`, `resource_helpers.go`, `state.go`, `aggregate.go`, `utils.go`, and their test files.
+`columnar.go`, `graph.go`, `resource_helpers.go`, `state.go`, `aggregate.go`, and their test
+files.
+
+A later fix-wave pass (final review of this branch) found this list was inaccurate for three
+files and corrected it:
+- `pkg/core/query.go` was not left unchanged — everything in it was deleted in an earlier pass,
+  leaving only `package core` (14 bytes) with nothing else worth keeping. The fix-wave pass
+  deleted the file outright.
+- `pkg/core/jsonpath.go` was not left unchanged — it was trimmed by ~144 lines, keeping only
+  `fixCompiledPath` and `JsonPathCompileAndLookup` and removing the mutation and Tier-1-only
+  functions.
+- `pkg/core/utils.go` was not left unchanged either — its `Map`/`Find` helpers had exactly two
+  production callers (`listRelationshipRules`/`describeRelationshipRule` in
+  `cmd/cyphernetes/shell.go`), both already stubbed out with a "not implemented" error, and their
+  only tests were deleted earlier. The fix-wave pass deleted the file outright.
 
 ## `engine.go`: rewritten to a minimal stub
 
