@@ -33,7 +33,7 @@ that returns a clear "not configured yet" error.
 
 **Deleted entirely:** `operator/` (whole directory, separate module), `pkg/provider/apiserver/`,
 `pkg/core/get.go`, `relationship.go`, `relationship_match.go`, `relationship_types.go`,
-`kind_resolution.go`, `cache.go`, `set.go`, `dryrun_test.go`, `multicontext.go`, `e2e/` (whole
+`kind_resolution.go`, `cache.go`, `set.go`, `dryrun_test.go`, `execute.go`, `multicontext.go`, `e2e/` (whole
 directory), `execution_hardening_test.go`, `execution_paths_test.go`, `helper_hardening_test.go`,
 `kind_resolution_test.go`, `relationship_test.go`, `cmd/cyphernetes/operator.go`,
 `operator_test.go`, `autocomplete.go`, `autocomplete_test.go`.
@@ -287,7 +287,15 @@ Scope/ResolveScope design from the previous sub-project."
 
 **Files:**
 - Delete: `pkg/core/get.go`, `relationship.go`, `relationship_match.go`, `relationship_types.go`,
-  `kind_resolution.go`, `cache.go`, `set.go`, `dryrun_test.go`
+  `kind_resolution.go`, `cache.go`, `set.go`, `dryrun_test.go`, `execute.go`
+
+**Note:** `execute.go` was missed when this plan was first written — it is the orchestration
+layer of the same Tier 1 engine (`ExecuteSingleQuery`, kindless-node rewriting, relationship
+processing) and references only symbols defined in the other files in this list. Verified: the
+only reference to `execute.go`'s exports (`ExecuteSingleQuery`) anywhere outside `execute.go`
+itself is in `pkg/core/execution_paths_test.go`, which Task 5 already deletes. It must be
+deleted here, in the same task as the files it's inseparable from — deleting the other 8 without
+it leaves `go build ./pkg/core/` failing on `execute.go`'s undefined references.
 
 **Interfaces:**
 - Consumes: nothing (this task only deletes).
@@ -299,7 +307,7 @@ Scope/ResolveScope design from the previous sub-project."
 ```bash
 rm pkg/core/get.go pkg/core/relationship.go pkg/core/relationship_match.go \
    pkg/core/relationship_types.go pkg/core/kind_resolution.go pkg/core/cache.go \
-   pkg/core/set.go pkg/core/dryrun_test.go
+   pkg/core/set.go pkg/core/dryrun_test.go pkg/core/execute.go
 ```
 
 - [ ] **Step 2: Verify pkg/core's production code (non-test) compiles clean**
@@ -313,12 +321,13 @@ compile `_test.go` files, so this step isolates production-code correctness firs
 ```bash
 git add -A -- pkg/core/get.go pkg/core/relationship.go pkg/core/relationship_match.go \
    pkg/core/relationship_types.go pkg/core/kind_resolution.go pkg/core/cache.go \
-   pkg/core/set.go pkg/core/dryrun_test.go
+   pkg/core/set.go pkg/core/dryrun_test.go pkg/core/execute.go
 git commit -m "chore(core): remove the Kubernetes-shaped Tier 1 execution engine
 
 get.go, relationship.go, relationship_match.go, relationship_types.go,
-kind_resolution.go, cache.go, and set.go implemented JSONPath-based
-resource matching and GVR discovery caching built entirely around
+kind_resolution.go, cache.go, set.go, and execute.go (the orchestration
+layer tying them together) implemented JSONPath-based resource matching
+and GVR discovery caching built entirely around
 Kubernetes conventions (ownerReferences, label selectors). No current
 consumer: Azure uses the Tier 2 native query path exclusively. Reviving
 a generic version of this is deferred to whenever a cloud without
