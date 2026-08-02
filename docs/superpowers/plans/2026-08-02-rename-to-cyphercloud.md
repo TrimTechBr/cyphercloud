@@ -21,7 +21,7 @@ changes anywhere — this is a pure identifier/structure rename.
   scope — a separate sub-project. Only fix a doc file's path/link if this plan's directory move
   breaks it; do not touch surrounding prose.
 - Acceptance bar for the whole plan: `go build ./...` clean, `go test ./...` passing (same
-  337-test baseline as before this plan), zero remaining matches for
+  332-test baseline across 6 packages as before this plan), zero remaining matches for
   `avitaltamir/cyphernetes` or `kubectl-cypher` anywhere in the repository (excluding `.git/`
   and this plan's own docs, which reference the old name historically/by design).
 
@@ -379,7 +379,7 @@ logic). Remove the built binary afterward so it doesn't get accidentally committ
 - [ ] **Step 3: Full test suite**
 
 Run: `go test ./... 2>&1 | tail -40`
-Expected: same passing baseline as before this plan (337 tests across the same 5 packages).
+Expected: same passing baseline as before this plan (332 tests across 6 packages).
 
 - [ ] **Step 4: gofmt and vet**
 
