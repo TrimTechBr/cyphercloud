@@ -1,6 +1,9 @@
 package provider
 
-import "encoding/json"
+import (
+	"context"
+	"encoding/json"
+)
 
 // ResourceRef is a single resource as returned by a cloud, in its native JSON shape.
 type ResourceRef struct {
@@ -25,21 +28,21 @@ type Scope struct {
 type Provider interface {
 	// ResolveResourceType maps a user-typed kind (e.g. "vm") to the cloud's canonical
 	// resource type string.
-	ResolveResourceType(kind string) (string, error)
+	ResolveResourceType(ctx context.Context, kind string) (string, error)
 
 	// ListResources is the generic fallback path: fetch resources of a type within a scope.
-	ListResources(resourceType string, scope Scope) ([]ResourceRef, error)
+	ListResources(ctx context.Context, resourceType string, scope Scope) ([]ResourceRef, error)
 
 	// ListScopes discovers the scopes (subscriptions/accounts/projects) the active
 	// credential can access.
-	ListScopes() ([]ScopeInfo, error)
+	ListScopes(ctx context.Context) ([]ScopeInfo, error)
 }
 
 // NativeGraphQuerier is the Tier 2, optional capability. A provider implements this only if
 // the cloud has a query engine capable of joining across resource types and across scopes
 // in a single call.
 type NativeGraphQuerier interface {
-	NativeQuery(query CompiledQuery) (QueryResult, error)
+	NativeQuery(ctx context.Context, query CompiledQuery) (QueryResult, error)
 }
 
 // CompiledQuery is a query compiled from the AST into a cloud-native query language, along
