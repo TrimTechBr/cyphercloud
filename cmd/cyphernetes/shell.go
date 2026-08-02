@@ -76,7 +76,16 @@ var ShellCmd = &cobra.Command{
 
 var executor *core.QueryExecutor
 var execTime time.Duration
-var completer = &CyphernetesCompleter{}
+// noopCompleter is a placeholder readline.AutoCompleter. The real
+// cloud-resource-aware autocomplete (CyphernetesCompleter, deleted with
+// autocomplete.go) has no equivalent until a real provider exists.
+type noopCompleter struct{}
+
+func (noopCompleter) Do(line []rune, pos int) ([][]rune, int) {
+	return nil, 0
+}
+
+var completer = &noopCompleter{}
 var printQueryExecutionTime bool = true
 var returnRawJsonOutput bool = false
 var disableGraphOutput bool = true

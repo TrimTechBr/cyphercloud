@@ -33,7 +33,6 @@ func setupAPIRoutes(router *gin.Engine) {
 	api := router.Group("/api")
 	{
 		api.POST("/query", handleQuery)
-		api.GET("/autocomplete", handleAutocomplete)
 		api.GET("/convert-resource-name", handleConvertResourceName)
 		api.GET("/context", handleGetContext)
 		api.GET("/health", handleHealth)
@@ -122,28 +121,6 @@ func handleQuery(c *gin.Context) {
 		Result: string(resultJson),
 		Graph:  string(graphJson),
 	})
-}
-
-func handleAutocomplete(c *gin.Context) {
-	query := c.Query("query")
-	pos := c.Query("position")
-
-	position, err := strconv.Atoi(pos)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid position"})
-		return
-	}
-
-	completer := &CyphernetesCompleter{}
-	suggestions, _ := completer.Do([]rune(query), position)
-
-	// Convert [][]rune to []string
-	stringSuggestions := make([]string, len(suggestions))
-	for i, suggestion := range suggestions {
-		stringSuggestions[i] = string(suggestion)
-	}
-
-	c.JSON(http.StatusOK, gin.H{"suggestions": stringSuggestions})
 }
 
 func handleHealth(c *gin.Context) {
