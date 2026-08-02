@@ -15,7 +15,7 @@ import (
 	"syscall"
 
 	colorjson "github.com/TylerBrock/colorjson"
-	"github.com/avitaltamir/cyphernetes/pkg/core"
+	"github.com/TrimTechBr/cyphercloud/pkg/core"
 	cobra "github.com/spf13/cobra"
 	"github.com/wader/readline"
 	"gopkg.in/yaml.v3"

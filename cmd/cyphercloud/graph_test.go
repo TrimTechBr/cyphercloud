@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/avitaltamir/cyphernetes/pkg/core"
+	"github.com/TrimTechBr/cyphercloud/pkg/core"
 )
 
 func TestSanitizeGraph(t *testing.T) {

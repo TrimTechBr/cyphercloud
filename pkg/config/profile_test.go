@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/avitaltamir/cyphernetes/pkg/config"
+	"github.com/TrimTechBr/cyphercloud/pkg/config"
 )
 
 func TestResolve_FlagCloudWithoutProfile_UsesLocalDefaultProfile(t *testing.T) {

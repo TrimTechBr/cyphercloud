@@ -10,7 +10,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/avitaltamir/cyphernetes/pkg/core"
+	"github.com/TrimTechBr/cyphercloud/pkg/core"
 )
 
 type Macro struct {

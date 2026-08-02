@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/avitaltamir/cyphernetes/pkg/provider"
+	"github.com/TrimTechBr/cyphercloud/pkg/provider"
 )
 
 type Node struct {

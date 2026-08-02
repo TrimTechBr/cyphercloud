@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/avitaltamir/cyphernetes/pkg/core"
+	"github.com/TrimTechBr/cyphercloud/pkg/core"
 	"github.com/spf13/cobra"
 )
 
@@ -20,7 +20,7 @@ func getVersionInfo() string {
 	return fmt.Sprintf(
 		"Cyphernetes %s\n"+
 			"License: Apache 2.0\n"+
-			"Source: https://github.com/avitaltamir/cyphernetes\n",
+			"Source: https://github.com/TrimTechBr/cyphercloud\n",
 		Version,
 	)
 }
@@ -29,7 +29,7 @@ var LogLevel = "info"
 
 // rootCmd represents the base command when called without any subcommands
 var rootCmd = &cobra.Command{
-	Use:   "cyphernetes",
+	Use:   "cyphercloud",
 	Short: "Cyphernetes is a tool for querying Kubernetes resources",
 	Long:  `Cyphernetes allows you to query Kubernetes resources using a Cypher-like query language.`,
 	Run: func(cmd *cobra.Command, args []string) {

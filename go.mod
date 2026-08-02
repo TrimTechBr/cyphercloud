@@ -1,4 +1,4 @@
-module github.com/avitaltamir/cyphernetes
+module github.com/TrimTechBr/cyphercloud
 
 go 1.24.0
 

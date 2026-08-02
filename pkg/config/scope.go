@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/avitaltamir/cyphernetes/pkg/provider"
+	"github.com/TrimTechBr/cyphercloud/pkg/provider"
 )
 
 // ResolveScope determines which scopes a query should run against, given the scopes

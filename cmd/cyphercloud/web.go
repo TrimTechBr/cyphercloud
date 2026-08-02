@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/avitaltamir/cyphernetes/pkg/core"
+	"github.com/TrimTechBr/cyphercloud/pkg/core"
 	"github.com/gin-gonic/gin"
 	"github.com/spf13/cobra"
 )

@@ -3,7 +3,7 @@ package fake
 import (
 	"context"
 
-	"github.com/avitaltamir/cyphernetes/pkg/provider"
+	"github.com/TrimTechBr/cyphercloud/pkg/provider"
 )
 
 // Provider is a configurable fake implementation of provider.Provider and

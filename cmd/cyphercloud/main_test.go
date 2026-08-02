@@ -172,7 +172,7 @@ func TestCyphernetesQueryQuietModeHelper(t *testing.T) {
 
 func TestCyphernetesVersion(t *testing.T) {
 	stdout, _ := runTestCommand(t, "TestCyphernetesVersionHelper", "TEST_CYPHERNETES_VERSION", false)
-	checkOutput(t, stdout, "Cyphernetes dev\nLicense: Apache 2.0\nSource: https://github.com/avitaltamir/cyphernetes\n", "\"cyphernetes --version\"", false)
+	checkOutput(t, stdout, "Cyphernetes dev\nLicense: Apache 2.0\nSource: https://github.com/TrimTechBr/cyphercloud\n", "\"cyphernetes --version\"", false)
 }
 
 func TestCyphernetesVersionHelper(t *testing.T) {

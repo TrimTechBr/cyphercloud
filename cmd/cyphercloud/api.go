@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/avitaltamir/cyphernetes/pkg/core"
-	"github.com/avitaltamir/cyphernetes/pkg/provider"
+	"github.com/TrimTechBr/cyphercloud/pkg/core"
+	"github.com/TrimTechBr/cyphercloud/pkg/provider"
 	"github.com/gin-gonic/gin"
 )
 

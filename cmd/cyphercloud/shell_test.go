@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/avitaltamir/cyphernetes/pkg/core"
+	"github.com/TrimTechBr/cyphercloud/pkg/core"
 	"github.com/wader/readline"
 )
 

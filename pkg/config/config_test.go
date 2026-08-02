@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/avitaltamir/cyphernetes/pkg/config"
+	"github.com/TrimTechBr/cyphercloud/pkg/config"
 )
 
 func TestLoad_ValidConfig(t *testing.T) {

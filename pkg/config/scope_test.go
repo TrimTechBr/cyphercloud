@@ -5,8 +5,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/avitaltamir/cyphernetes/pkg/config"
-	"github.com/avitaltamir/cyphernetes/pkg/provider"
+	"github.com/TrimTechBr/cyphercloud/pkg/config"
+	"github.com/TrimTechBr/cyphercloud/pkg/provider"
 )
 
 func discoveredFixture() []provider.ScopeInfo {

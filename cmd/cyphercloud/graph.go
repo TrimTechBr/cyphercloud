@@ -11,7 +11,7 @@ import (
 
 	"slices"
 
-	"github.com/avitaltamir/cyphernetes/pkg/core"
+	"github.com/TrimTechBr/cyphercloud/pkg/core"
 )
 
 func stripAnsiEscapes(s string) string {

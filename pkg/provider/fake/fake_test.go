@@ -5,8 +5,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/avitaltamir/cyphernetes/pkg/provider"
-	"github.com/avitaltamir/cyphernetes/pkg/provider/fake"
+	"github.com/TrimTechBr/cyphercloud/pkg/provider"
+	"github.com/TrimTechBr/cyphercloud/pkg/provider/fake"
 )
 
 var (
