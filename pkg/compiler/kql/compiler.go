@@ -49,17 +49,17 @@ func Compile(ctx context.Context, ast *core.Expression, scope provider.Scope, re
 		return provider.CompiledQuery{}, err
 	}
 
-	returnStage, err := compileReturnClause(returnClause)
+	returnResult, err := compileReturnClause(returnClause)
 	if err != nil {
 		return provider.CompiledQuery{}, err
 	}
 
 	raw := matchStage
-	if returnStage != "" {
-		raw = raw + " | " + returnStage
+	if returnResult.Stage != "" {
+		raw = raw + " | " + returnResult.Stage
 	}
 
-	return provider.CompiledQuery{Raw: raw, Scope: scope}, nil
+	return provider.CompiledQuery{Raw: raw, Scope: scope, Skip: returnResult.Skip, Limit: returnResult.Limit}, nil
 }
 
 // compileMatchClause compiles the MATCH clause's node/relationship pattern,

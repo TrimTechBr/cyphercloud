@@ -9,9 +9,21 @@ import (
 
 var returnAliasSanitizer = strings.NewReplacer(".", "_", "[", "_", "]", "_")
 
-// compileReturnClause compiles a RETURN clause into the trailing KQL pipeline:
-// projection or aggregation, then order by, skip, and limit, in that order.
-func compileReturnClause(rc *core.ReturnClause) (string, error) {
+// returnCompilation is compileReturnClause's result: the trailing KQL stage text
+// (projection/summarize/order-by, and LIMIT when SKIP is absent), plus Skip/Limit
+// values that must be carried at the API level instead of KQL text whenever SKIP
+// is present (Azure Resource Graph has no in-query SKIP, and silently ignores
+// SKIP whenever the query text itself contains a take/limit operator — so once
+// either travels via CompiledQuery's Skip/Limit fields, both must).
+type returnCompilation struct {
+	Stage string
+	Skip  *int
+	Limit *int
+}
+
+// compileReturnClause compiles a RETURN clause. See returnCompilation's doc
+// comment for why SKIP never appears in Stage.
+func compileReturnClause(rc *core.ReturnClause) (returnCompilation, error) {
 	var stages []string
 
 	hasAggregate := false
@@ -39,7 +51,7 @@ func compileReturnClause(rc *core.ReturnClause) (string, error) {
 				}
 				parts = append(parts, fmt.Sprintf("%s = sum(%s)", alias, item.JsonPath))
 			default:
-				return "", fmt.Errorf("RETURN item %q has no aggregate but appears alongside an aggregated item — mixing plain and aggregated RETURN items is not supported", item.JsonPath)
+				return returnCompilation{}, fmt.Errorf("RETURN item %q has no aggregate but appears alongside an aggregated item — mixing plain and aggregated RETURN items is not supported", item.JsonPath)
 			}
 		}
 		stages = append(stages, "summarize "+strings.Join(parts, ", "))
@@ -67,13 +79,16 @@ func compileReturnClause(rc *core.ReturnClause) (string, error) {
 		stages = append(stages, "order by "+strings.Join(parts, ", "))
 	}
 
+	var result returnCompilation
 	if rc.Skip != nil {
-		stages = append(stages, "serialize", "extend __rn = row_number()", fmt.Sprintf("where __rn > %d", *rc.Skip))
-	}
-
-	if rc.Limit != nil {
+		result.Skip = rc.Skip
+		if rc.Limit != nil {
+			result.Limit = rc.Limit
+		}
+	} else if rc.Limit != nil {
 		stages = append(stages, fmt.Sprintf("take %d", *rc.Limit))
 	}
 
-	return strings.Join(stages, " | "), nil
+	result.Stage = strings.Join(stages, " | ")
+	return result, nil
 }

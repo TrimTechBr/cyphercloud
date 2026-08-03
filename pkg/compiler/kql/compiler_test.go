@@ -166,6 +166,32 @@ func TestCompile_RejectsSubMatchFilter(t *testing.T) {
 	}
 }
 
+func TestCompile_SkipProducesNoKQLTextButSetsCompiledQueryFields(t *testing.T) {
+	ast := &core.Expression{Clauses: []core.Clause{
+		&core.MatchClause{Nodes: []*core.NodePattern{{ResourceProperties: &core.ResourceProperties{Name: "v", Kind: "vm"}}}},
+		&core.ReturnClause{
+			Items: []*core.ReturnItem{{JsonPath: "v.name"}},
+			Skip:  intPtr(20),
+			Limit: intPtr(10),
+		},
+	}}
+	resolver := &fakeResolver{types: map[string]string{"vm": "Microsoft.Compute/virtualMachines"}}
+	got, err := Compile(context.Background(), ast, provider.Scope{}, resolver)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := "Resources | where type =~ 'Microsoft.Compute/virtualMachines' | project v = pack_all() | project v_name = v.name"
+	if got.Raw != want {
+		t.Errorf("Raw got  %q\nRaw want %q (must not contain take/serialize/row_number)", got.Raw, want)
+	}
+	if got.Skip == nil || *got.Skip != 20 {
+		t.Errorf("Skip = %v, want 20", got.Skip)
+	}
+	if got.Limit == nil || *got.Limit != 10 {
+		t.Errorf("Limit = %v, want 10", got.Limit)
+	}
+}
+
 func TestCompile_UnknownRelationshipPairPropagatesError(t *testing.T) {
 	aNode := &core.NodePattern{ResourceProperties: &core.ResourceProperties{Name: "a", Kind: "vm"}}
 	bNode := &core.NodePattern{ResourceProperties: &core.ResourceProperties{Name: "b", Kind: "aks"}}

@@ -150,6 +150,56 @@ func TestListResources_BuildsKQLAndReencodesRows(t *testing.T) {
 	}
 }
 
+func TestNativeQuery_PassesSkipAndLimitToRequestOptions(t *testing.T) {
+	fake := &fakeResourceGraphClient{
+		resp: armresourcegraph.ClientResourcesResponse{
+			QueryResponse: armresourcegraph.QueryResponse{Data: []any{}},
+		},
+	}
+	p := &Provider{resourceGraph: fake}
+	skip := 20
+	limit := 10
+
+	_, err := p.NativeQuery(context.Background(), provider.CompiledQuery{
+		Raw:   "Resources",
+		Scope: provider.Scope{Contexts: []string{"sub-1"}},
+		Skip:  &skip,
+		Limit: &limit,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if fake.lastQuery.Options == nil {
+		t.Fatal("expected Options to be set")
+	}
+	if fake.lastQuery.Options.Skip == nil || *fake.lastQuery.Options.Skip != 20 {
+		t.Errorf("Options.Skip = %v, want 20", fake.lastQuery.Options.Skip)
+	}
+	if fake.lastQuery.Options.Top == nil || *fake.lastQuery.Options.Top != 10 {
+		t.Errorf("Options.Top = %v, want 10", fake.lastQuery.Options.Top)
+	}
+}
+
+func TestNativeQuery_NoOptionsWhenSkipAndLimitUnset(t *testing.T) {
+	fake := &fakeResourceGraphClient{
+		resp: armresourcegraph.ClientResourcesResponse{
+			QueryResponse: armresourcegraph.QueryResponse{Data: []any{}},
+		},
+	}
+	p := &Provider{resourceGraph: fake}
+
+	_, err := p.NativeQuery(context.Background(), provider.CompiledQuery{
+		Raw:   "Resources",
+		Scope: provider.Scope{Contexts: []string{"sub-1"}},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if fake.lastQuery.Options != nil {
+		t.Errorf("expected Options to be nil, got %+v", fake.lastQuery.Options)
+	}
+}
+
 func TestKqlStringLiteral_EscapesSingleQuotes(t *testing.T) {
 	got := kqlStringLiteral("O'Brien")
 	want := `'O\'Brien'`

@@ -15,8 +15,11 @@ func TestCompileReturnClause_PlainProjectionDefaultAlias(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	want := "project v_name = v.name"
-	if got != want {
-		t.Errorf("got %q, want %q", got, want)
+	if got.Stage != want {
+		t.Errorf("got %q, want %q", got.Stage, want)
+	}
+	if got.Skip != nil || got.Limit != nil {
+		t.Errorf("expected Skip and Limit to be nil, got Skip=%v Limit=%v", got.Skip, got.Limit)
 	}
 }
 
@@ -27,8 +30,8 @@ func TestCompileReturnClause_PlainProjectionWithAlias(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	want := "project vmName = v.name"
-	if got != want {
-		t.Errorf("got %q, want %q", got, want)
+	if got.Stage != want {
+		t.Errorf("got %q, want %q", got.Stage, want)
 	}
 }
 
@@ -42,8 +45,8 @@ func TestCompileReturnClause_MultipleItems(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	want := "project v_name = v.name, n_name = n.name"
-	if got != want {
-		t.Errorf("got %q, want %q", got, want)
+	if got.Stage != want {
+		t.Errorf("got %q, want %q", got.Stage, want)
 	}
 }
 
@@ -54,8 +57,8 @@ func TestCompileReturnClause_Count(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	want := "summarize count = count()"
-	if got != want {
-		t.Errorf("got %q, want %q", got, want)
+	if got.Stage != want {
+		t.Errorf("got %q, want %q", got.Stage, want)
 	}
 }
 
@@ -66,8 +69,8 @@ func TestCompileReturnClause_CountWithAlias(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	want := "summarize total = count()"
-	if got != want {
-		t.Errorf("got %q, want %q", got, want)
+	if got.Stage != want {
+		t.Errorf("got %q, want %q", got.Stage, want)
 	}
 }
 
@@ -78,8 +81,8 @@ func TestCompileReturnClause_Sum(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	want := "summarize totalGB = sum(d.sizeGB)"
-	if got != want {
-		t.Errorf("got %q, want %q", got, want)
+	if got.Stage != want {
+		t.Errorf("got %q, want %q", got.Stage, want)
 	}
 }
 
@@ -93,8 +96,8 @@ func TestCompileReturnClause_OrderBy(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	want := "project v_name = v.name | order by v.name desc"
-	if got != want {
-		t.Errorf("got %q, want %q", got, want)
+	if got.Stage != want {
+		t.Errorf("got %q, want %q", got.Stage, want)
 	}
 }
 
@@ -108,8 +111,11 @@ func TestCompileReturnClause_Limit(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	want := "project v_name = v.name | take 10"
-	if got != want {
-		t.Errorf("got %q, want %q", got, want)
+	if got.Stage != want {
+		t.Errorf("got %q, want %q", got.Stage, want)
+	}
+	if got.Skip != nil || got.Limit != nil {
+		t.Errorf("Limit-only should not populate Skip/Limit fields (it uses KQL take instead): got Skip=%v Limit=%v", got.Skip, got.Limit)
 	}
 }
 
@@ -123,9 +129,32 @@ func TestCompileReturnClause_SkipAndLimit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	want := "project v_name = v.name | serialize | extend __rn = row_number() | where __rn > 20 | take 10"
-	if got != want {
-		t.Errorf("got %q, want %q", got, want)
+	want := "project v_name = v.name"
+	if got.Stage != want {
+		t.Errorf("Stage got %q, want %q (SKIP must never appear in KQL text)", got.Stage, want)
+	}
+	if got.Skip == nil || *got.Skip != 20 {
+		t.Errorf("Skip = %v, want 20", got.Skip)
+	}
+	if got.Limit == nil || *got.Limit != 10 {
+		t.Errorf("Limit = %v, want 10 (must travel with Skip once Skip is set)", got.Limit)
+	}
+}
+
+func TestCompileReturnClause_SkipOnly(t *testing.T) {
+	rc := &core.ReturnClause{
+		Items: []*core.ReturnItem{{JsonPath: "v.name"}},
+		Skip:  intPtr(5),
+	}
+	got, err := compileReturnClause(rc)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got.Skip == nil || *got.Skip != 5 {
+		t.Errorf("Skip = %v, want 5", got.Skip)
+	}
+	if got.Limit != nil {
+		t.Errorf("Limit should stay nil when the AST has no Limit, got %v", got.Limit)
 	}
 }
 
