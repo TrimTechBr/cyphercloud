@@ -5,9 +5,13 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/TrimTechBr/cyphercloud/pkg/config"
 	"github.com/TrimTechBr/cyphercloud/pkg/core"
+	"github.com/TrimTechBr/cyphercloud/pkg/executor"
 	"github.com/TrimTechBr/cyphercloud/pkg/provider"
+	"github.com/TrimTechBr/cyphercloud/pkg/provider/azure"
 	"github.com/gin-gonic/gin"
+	"github.com/spf13/cobra"
 )
 
 type QueryRequest struct {
@@ -19,10 +23,42 @@ type QueryResponse struct {
 	Graph  string `json:"graph"`
 }
 
-// newProvider returns an error until a real cloud provider is wired up — that
-// lands in a later sub-project.
-func newProvider() (provider.Provider, error) {
-	return nil, fmt.Errorf("no provider configured yet — cloud provider support lands in a later sub-project")
+// newExecutor resolves the --cloud/--profile selection (flags on cmd, env vars, then config
+// files), constructs the corresponding provider, and wraps both in an *executor.Executor.
+func newExecutor(cmd *cobra.Command) (*executor.Executor, error) {
+	cloudFlag, _ := cmd.Flags().GetString("cloud")
+	profileFlag, _ := cmd.Flags().GetString("profile")
+
+	localPath := ".cyphercloud/config"
+	globalPath, err := config.GlobalConfigPath()
+	if err != nil {
+		return nil, fmt.Errorf("resolving global config path: %w", err)
+	}
+
+	sel, err := config.Resolve(config.ResolveOptions{
+		CloudFlag: cloudFlag, ProfileFlag: profileFlag,
+		LocalPath: localPath, GlobalPath: globalPath,
+	})
+	if err != nil {
+		return nil, err
+	}
+	profileConfig, err := config.ResolveProfileConfig(sel, localPath, globalPath)
+	if err != nil {
+		return nil, err
+	}
+
+	var p provider.Provider
+	switch sel.Cloud {
+	case "azure":
+		p, err = azure.New()
+	default:
+		return nil, fmt.Errorf("unsupported cloud %q — only \"azure\" is supported today", sel.Cloud)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("constructing %s provider: %w", sel.Cloud, err)
+	}
+
+	return executor.New(p, profileConfig), nil
 }
 
 func setupAPIRoutes(router *gin.Engine) {

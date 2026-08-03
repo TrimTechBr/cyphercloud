@@ -30,8 +30,8 @@ var LogLevel = "info"
 // rootCmd represents the base command when called without any subcommands
 var rootCmd = &cobra.Command{
 	Use:   "cyphercloud",
-	Short: "Cyphernetes is a tool for querying Kubernetes resources",
-	Long:  `Cyphernetes allows you to query Kubernetes resources using a Cypher-like query language.`,
+	Short: "CypherCloud is a tool for querying cloud resources",
+	Long:  `CypherCloud allows you to query cloud resources using a Cypher-like query language.`,
 	Run: func(cmd *cobra.Command, args []string) {
 		versionFlag, _ := cmd.Flags().GetBool("version")
 		if versionFlag {
@@ -84,9 +84,8 @@ func init() {
 	rootCmd.PersistentPreRunE = validateGlobalFlags
 
 	// Add other flags
-	rootCmd.PersistentFlags().StringVarP(&core.Namespace, "namespace", "n", "default", "The namespace to query against")
-	rootCmd.PersistentFlags().BoolVarP(&core.AllNamespaces, "all-namespaces", "A", false, "Query all namespaces")
-	rootCmd.PersistentFlags().StringVar(&core.KubeContext, "context", "", "The kubeconfig context to use (defaults to the current context)")
+	rootCmd.PersistentFlags().String("cloud", "", "The cloud to query (e.g. azure) — overrides config file and CYPHERCLOUD_CLOUD")
+	rootCmd.PersistentFlags().String("profile", "", "The profile to use — overrides config file and CYPHERCLOUD_PROFILE")
 	rootCmd.PersistentFlags().BoolVar(&core.NoColor, "no-color", false, "Disable colored output in shell and query results")
 	rootCmd.PersistentFlags().BoolP("version", "v", false, "Show version and exit")
 	rootCmd.PersistentFlags().BoolVar(&DryRun, "dry-run", false, "Enable dry-run mode for all operations")
