@@ -10,7 +10,7 @@ func intPtr(i int) *int { return &i }
 
 func TestCompileReturnClause_PlainProjectionDefaultAlias(t *testing.T) {
 	rc := &core.ReturnClause{Items: []*core.ReturnItem{{JsonPath: "v.name"}}}
-	got, err := compileReturnClause(rc)
+	got, err := compileReturnClause(rc, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -25,7 +25,7 @@ func TestCompileReturnClause_PlainProjectionDefaultAlias(t *testing.T) {
 
 func TestCompileReturnClause_PlainProjectionWithAlias(t *testing.T) {
 	rc := &core.ReturnClause{Items: []*core.ReturnItem{{JsonPath: "v.name", Alias: "vmName"}}}
-	got, err := compileReturnClause(rc)
+	got, err := compileReturnClause(rc, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -40,7 +40,7 @@ func TestCompileReturnClause_MultipleItems(t *testing.T) {
 		{JsonPath: "v.name"},
 		{JsonPath: "n.name"},
 	}}
-	got, err := compileReturnClause(rc)
+	got, err := compileReturnClause(rc, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -52,7 +52,7 @@ func TestCompileReturnClause_MultipleItems(t *testing.T) {
 
 func TestCompileReturnClause_Count(t *testing.T) {
 	rc := &core.ReturnClause{Items: []*core.ReturnItem{{JsonPath: "v", Aggregate: "COUNT"}}}
-	got, err := compileReturnClause(rc)
+	got, err := compileReturnClause(rc, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -64,7 +64,7 @@ func TestCompileReturnClause_Count(t *testing.T) {
 
 func TestCompileReturnClause_CountWithAlias(t *testing.T) {
 	rc := &core.ReturnClause{Items: []*core.ReturnItem{{JsonPath: "v", Aggregate: "COUNT", Alias: "total"}}}
-	got, err := compileReturnClause(rc)
+	got, err := compileReturnClause(rc, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -76,7 +76,7 @@ func TestCompileReturnClause_CountWithAlias(t *testing.T) {
 
 func TestCompileReturnClause_Sum(t *testing.T) {
 	rc := &core.ReturnClause{Items: []*core.ReturnItem{{JsonPath: "d.sizeGB", Aggregate: "SUM", Alias: "totalGB"}}}
-	got, err := compileReturnClause(rc)
+	got, err := compileReturnClause(rc, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -91,7 +91,7 @@ func TestCompileReturnClause_OrderBy(t *testing.T) {
 		Items:   []*core.ReturnItem{{JsonPath: "v.name"}},
 		OrderBy: []*core.OrderByItem{{Field: "v.name", Direction: "DESC"}},
 	}
-	got, err := compileReturnClause(rc)
+	got, err := compileReturnClause(rc, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -106,7 +106,7 @@ func TestCompileReturnClause_OrderByExplicitAlias(t *testing.T) {
 		Items:   []*core.ReturnItem{{JsonPath: "v.name", Alias: "n"}},
 		OrderBy: []*core.OrderByItem{{Field: "n", Direction: "ASC"}},
 	}
-	got, err := compileReturnClause(rc)
+	got, err := compileReturnClause(rc, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -121,7 +121,7 @@ func TestCompileReturnClause_OrderByUnknownFieldIsError(t *testing.T) {
 		Items:   []*core.ReturnItem{{JsonPath: "v.name"}},
 		OrderBy: []*core.OrderByItem{{Field: "v.somethingElse", Direction: "ASC"}},
 	}
-	_, err := compileReturnClause(rc)
+	_, err := compileReturnClause(rc, nil)
 	if err == nil {
 		t.Fatal("expected error for an ORDER BY field not matching any RETURN item, got nil")
 	}
@@ -132,7 +132,7 @@ func TestCompileReturnClause_Limit(t *testing.T) {
 		Items: []*core.ReturnItem{{JsonPath: "v.name"}},
 		Limit: intPtr(10),
 	}
-	got, err := compileReturnClause(rc)
+	got, err := compileReturnClause(rc, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -151,7 +151,7 @@ func TestCompileReturnClause_SkipAndLimit(t *testing.T) {
 		Skip:  intPtr(20),
 		Limit: intPtr(10),
 	}
-	got, err := compileReturnClause(rc)
+	got, err := compileReturnClause(rc, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -172,7 +172,7 @@ func TestCompileReturnClause_SkipOnly(t *testing.T) {
 		Items: []*core.ReturnItem{{JsonPath: "v.name"}},
 		Skip:  intPtr(5),
 	}
-	got, err := compileReturnClause(rc)
+	got, err := compileReturnClause(rc, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -189,7 +189,7 @@ func TestCompileReturnClause_MixedPlainAndAggregateIsError(t *testing.T) {
 		{JsonPath: "v", Aggregate: "COUNT"},
 		{JsonPath: "v.name"},
 	}}
-	_, err := compileReturnClause(rc)
+	_, err := compileReturnClause(rc, nil)
 	if err == nil {
 		t.Fatal("expected error for mixed plain and aggregate items, got nil")
 	}

@@ -23,7 +23,7 @@ type returnCompilation struct {
 
 // compileReturnClause compiles a RETURN clause. See returnCompilation's doc
 // comment for why SKIP never appears in Stage.
-func compileReturnClause(rc *core.ReturnClause) (returnCompilation, error) {
+func compileReturnClause(rc *core.ReturnClause, nodes []NodeShape) (returnCompilation, error) {
 	var stages []string
 
 	// outputAlias maps every name a caller could plausibly write in ORDER BY (a
@@ -78,6 +78,16 @@ func compileReturnClause(rc *core.ReturnClause) (returnCompilation, error) {
 			outputAlias[item.JsonPath] = alias
 			outputAlias[alias] = alias
 			parts = append(parts, fmt.Sprintf("%s = %s", alias, item.JsonPath))
+		}
+		// Hidden shape columns: never part of what the user asked for, stripped by
+		// the caller (pkg/executor) before building user-facing output. Must land
+		// in this SAME project stage -- a later, separate project stage could no
+		// longer see <var>, since the first project already dropped it.
+		for _, n := range nodes {
+			parts = append(parts,
+				fmt.Sprintf("__shape_%s_id = %s.id", n.Variable, n.Variable),
+				fmt.Sprintf("__shape_%s_name = %s.name", n.Variable, n.Variable),
+			)
 		}
 		stages = append(stages, "project "+strings.Join(parts, ", "))
 	}
