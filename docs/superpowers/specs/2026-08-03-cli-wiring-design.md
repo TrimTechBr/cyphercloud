@@ -37,9 +37,10 @@ The full CypherCloud rewrite is sequenced as five sub-projects:
 - Two new `cyphercloud config` subcommands (`set-cloud`, `set-profile`) close the gap the existing
   `config.Resolve` error message already promises ("use --cloud or run 'cyphercloud config
   set-cloud <cloud>'") but that doesn't exist anywhere yet.
-- Kubernetes-vestigial CLI flags with zero remaining effect (`--namespace`, `-A`/
-  `--all-namespaces`, `--context`, `--dry-run`) are removed, along with the `pkg/core` package
-  vars that backed them.
+- Kubernetes-vestigial CLI flags with zero remaining effect on query execution and no other
+  dependents (`--namespace`, `-A`/`--all-namespaces`, `--context`) are removed, along with the
+  `pkg/core` package vars that backed them. `--dry-run`/`DryRun` is explicitly **not** touched —
+  see Non-Goals.
 - Manual validation against the real Azure subscription: a compiled `cyphercloud` binary actually
   running `query`/`shell` end to end, including a relationship query, confirming `Graph` comes out
   populated correctly — the capstone integration test closing out all five sub-projects.
@@ -66,6 +67,14 @@ The full CypherCloud rewrite is sequenced as five sub-projects:
   one summary row with no per-row node identity, so `QueryShape` is empty and `Graph` comes back
   empty for these queries. This is a natural consequence of what aggregation means, not a
   deferred feature.
+- **Removing `--dry-run`/`DryRun`.** Originally scoped for removal alongside the other
+  Kubernetes-vestigial flags, but `web/src/components/QueryInput.tsx` actively fetches and toggles
+  it via the `GET`/`POST /api/config` endpoints (`handleGetConfig`/`handleSetConfig` in `api.go`) —
+  confirmed by reading the frontend source, not assumed. Removing it would 404 a real, working UI
+  element for no benefit this sub-project needs. `DryRun`, its CLI flag, and both API handlers are
+  left exactly as they are: inert (nothing reads `DryRun` back to change execution — true today,
+  stays true after this sub-project) but functional as a toggle. Revisit only alongside an actual
+  frontend content pass, not as a side effect of backend wiring.
 
 ## Architecture
 
@@ -348,11 +357,16 @@ func SetProfile(path, profile string) error
 
 ### Kubernetes-vestigial flag removal
 
-`root.go`: remove `-n/--namespace`, `-A/--all-namespaces`, `--context`, `--dry-run` flag
-registrations and their backing vars (`DryRun` in `root.go`; `core.Namespace`, `core.KubeContext`,
-`core.AllNamespaces` in `pkg/core/engine.go`, deleted alongside the rest of that file's cleanup).
-`core.NoColor`, `core.LogLevel`, `core.OutputFormat`, `core.CleanOutput` are unrelated to
-Kubernetes (generic CLI output/formatting state) and are untouched.
+`root.go`: remove `-n/--namespace`, `-A/--all-namespaces`, `--context` flag registrations and
+their backing vars (`core.Namespace`, `core.KubeContext`, `core.AllNamespaces` in
+`pkg/core/engine.go`, deleted alongside the rest of that file's cleanup). `shell.go`'s `\n
+<namespace>` backslash-command (which sets `core.Namespace`) and its `printHelp()` entry are
+removed too, along with `getCurrentContext`/`getCurrentContextFromConfig` (already a no-op stub
+returning empty values — `ctx`/`shellPrompt()` fall back to an empty context label, which the
+prompt already renders sensibly since `ctx` being `""` was already a reachable state). `--dry-run`/
+`DryRun` is untouched (see Non-Goals) — `core.NoColor`, `core.LogLevel`, `core.OutputFormat`,
+`core.CleanOutput` are unrelated to Kubernetes (generic CLI output/formatting state) and are also
+untouched.
 
 ## Data Flow
 
