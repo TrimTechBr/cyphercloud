@@ -15,8 +15,8 @@ import (
 	"os/signal"
 	"syscall"
 
-	colorjson "github.com/TylerBrock/colorjson"
 	"github.com/TrimTechBr/cyphercloud/pkg/core"
+	colorjson "github.com/TylerBrock/colorjson"
 	cobra "github.com/spf13/cobra"
 	"github.com/wader/readline"
 	"gopkg.in/yaml.v3"
