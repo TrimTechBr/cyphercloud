@@ -6,6 +6,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/TrimTechBr/cyphercloud/pkg/config"
 	"github.com/TrimTechBr/cyphercloud/pkg/core"
 	execpkg "github.com/TrimTechBr/cyphercloud/pkg/executor"
 	"github.com/spf13/cobra"
@@ -119,29 +120,36 @@ func (p *panicOnCallExecutor) Execute(ctx context.Context, ast *core.Expression)
 	return core.QueryResult{}, nil
 }
 
-// TestNewExecutorFuncSeam verifies newExecutorFunc is the injectable seam
-// queryCmd.Run calls exactly once per invocation (Run passes its result
-// straight into runQuery, which never constructs its own executor — see
-// runQuery above). This is the regression check for the double-construction
-// bug: the old code built a provider/executor once in Run (discarded) and
-// again inside runQuery. newExecutorFunc is overridden here the same way
-// newQueryExecutor used to be.
-func TestNewExecutorFuncSeam(t *testing.T) {
-	origNewExecutor := newExecutorFunc
-	defer func() { newExecutorFunc = origNewExecutor }()
+// TestQueryCmdRun_ConstructsExecutorExactlyOnce drives queryCmd.Run itself (not
+// newExecutorFunc directly) and counts how many times construction happens as a
+// result. This is the actual regression check for the double-construction bug:
+// the old code built a provider/executor once in Run (discarded) and again
+// inside runQuery. newExecutorFunc must succeed here (Run os.Exit(1)s on error,
+// which would kill the test process), so it returns a real *executor.Executor
+// wrapping a nil provider -- safe because parseQuery is forced to fail first,
+// so runQuery returns before ever reaching exec.Execute (the only place the
+// provider would be touched). If a second newExecutorFunc/runQuery-internal
+// construction call were reintroduced, calls would be 2 and this test would fail.
+func TestQueryCmdRun_ConstructsExecutorExactlyOnce(t *testing.T) {
+	origNewExecutorFunc := newExecutorFunc
+	origParseQuery := parseQuery
+	defer func() {
+		newExecutorFunc = origNewExecutorFunc
+		parseQuery = origParseQuery
+	}()
 
 	calls := 0
-	wantErr := errors.New("no provider configured")
 	newExecutorFunc = func(cmd *cobra.Command) (*execpkg.Executor, error) {
 		calls++
-		return nil, wantErr
+		return execpkg.New(nil, config.ProfileConfig{}), nil
+	}
+	parseQuery = func(q string) (*core.Expression, error) {
+		return nil, errors.New("stop here, we only care about construction count")
 	}
 
-	_, err := newExecutorFunc(newTestQueryCmd())
-	if !errors.Is(err, wantErr) {
-		t.Fatalf("expected %v, got %v", wantErr, err)
-	}
+	queryCmd.Run(queryCmd, []string{"MATCH (v) RETURN v"})
+
 	if calls != 1 {
-		t.Errorf("expected newExecutorFunc to be called exactly once, got %d", calls)
+		t.Errorf("newExecutorFunc called %d times via queryCmd.Run, want exactly 1", calls)
 	}
 }
