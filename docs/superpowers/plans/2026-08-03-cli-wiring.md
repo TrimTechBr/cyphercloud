@@ -846,14 +846,29 @@ func compileMatchClause(ctx context.Context, mc *core.MatchClause, resolver Reso
 - [ ] **Step 7: Update existing `compiler_test.go` call sites**
 
 Every existing `got, err := Compile(...)` in `pkg/compiler/kql/compiler_test.go` becomes
-`got, _, err := Compile(...)` (discarding the new `QueryShape` return value — these tests only
-assert on `Raw`/`Scope`/`Skip`/`Limit`, which are unaffected). There are 12 call sites across
-`TestCompile_SingleNodeWithWhereAndReturn`, `_KindlessNode`, `_RelationshipPattern`,
+`got, _, err := Compile(...)` (discarding the new `QueryShape` return value). There are 12 call
+sites across `TestCompile_SingleNodeWithWhereAndReturn`, `_KindlessNode`, `_RelationshipPattern`,
 `_InlineNodeProperty`, `_RejectsCreateClause`, `_RejectsSetClause`, `_RejectsDeleteClause`,
 `_RejectsMissingReturnClause`, `_RejectsTooManyNodesWithNoRelationship`, `_RejectsSubMatchFilter`,
 `_UnknownRelationshipPairPropagatesError`, `_SkipProducesNoKQLTextButSetsCompiledQueryFields` —
-find every `:= Compile(` in this file and add an extra `_,` before `err` on the left-hand side. Do
-not change any assertion — none of them should need to change.
+find every `:= Compile(` in this file and add an extra `_,` before `err` on the left-hand side.
+
+**Correction found by Task 2's implementer, caught and fixed before this plan was fully executed:**
+unlike `return_test.go` (where every call site passes `nil` for `nodes`, making the injection a
+true no-op), 5 of these 12 tests exercise `Compile()` end-to-end with a real, non-aggregate MATCH
+clause — meaning `compileMatchClause` populates real `shape.Nodes`, which `Compile` passes straight
+through to `compileReturnClause`, which **does** inject `__shape_*` columns into `Raw`. Their
+pre-existing `want` strings predate this task and must gain the trailing suffix. Update exactly
+these 5 (leave the other 7 — all error-path tests with no `Raw` assertion — untouched):
+
+- `TestCompile_SingleNodeWithWhereAndReturn`: append `, __shape_v_id = v.id, __shape_v_name = v.name` to the end of `want`.
+- `TestCompile_KindlessNode`: append `, __shape_x_id = x.id, __shape_x_name = x.name` to the end of `want`.
+- `TestCompile_RelationshipPattern`: append `, __shape_v_id = v.id, __shape_v_name = v.name, __shape_n_id = n.id, __shape_n_name = n.name` to the end of `want`.
+- `TestCompile_InlineNodeProperty`: append `, __shape_v_id = v.id, __shape_v_name = v.name` to the end of `want`.
+- `TestCompile_SkipProducesNoKQLTextButSetsCompiledQueryFields`: append `, __shape_v_id = v.id, __shape_v_name = v.name` to the end of `want` — the shape columns are part of the same `project` stage as the return items regardless of `Skip`/`Limit` (those only affect whether a trailing `take` stage gets appended, handled later in the function), so this test's assertion that no `take`/`serialize`/`row_number` text appears still holds, but its `Raw` string does gain the shape suffix like the other four.
+
+Do not change anything else about these 5 tests (their AST fixtures, `Skip`/`Limit` assertions,
+etc. stay as they are) — only the `want` string's trailing text.
 
 - [ ] **Step 8: Run tests to verify they pass**
 
