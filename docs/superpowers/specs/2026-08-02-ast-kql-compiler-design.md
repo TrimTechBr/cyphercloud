@@ -225,24 +225,30 @@ error**, naming both kinds and listing the supported pairs.
 **Exact KQL produced by each entry**, following the variable-binding convention above:
 `fromVar`/`toVar` are the actual Cypher variable names from the query (e.g. `v`/`n` for
 `(v:vm)-[:X]->(n:nic)`), substituted in by `Compile` — the relationship table itself only knows
-canonical types, never variable names. Every join stage's scratch `__joinKey` column(s) are
-dropped with `project-away` immediately after the join, before control returns to WHERE/RETURN
-compilation, so only `fromVar` and `toVar` (each a `pack_all()`'d resource object) remain visible.
+canonical types, never variable names. Every scratch join-key column uses an explicit, distinct
+name per side (`__fromKey`/`__toKey`, or more names when a rule needs more than one join) joined
+via `on $left.__fromKey == $right.__toKey` rather than KQL's same-name-column join shorthand —
+deliberately, so the compiler never has to guess whether Kusto merges or suffixes two
+identically-named join-key columns (`__joinKey` vs `__joinKey1`): with distinct names on each
+side, there is nothing to guess, and `project-away` can safely name exactly the columns that
+exist. All scratch columns are dropped with `project-away` immediately after the join, before
+control returns to WHERE/RETURN compilation, so only `fromVar` and `toVar` (each a `pack_all()`'d
+resource object) remain visible.
 
 vm→nic (`joinRule`, array):
 ```kql
 Resources
 | where type =~ 'Microsoft.Compute/virtualMachines'
 | project <fromVar> = pack_all()
-| mv-expand nicRef = <fromVar>.properties.networkProfile.networkInterfaces
-| extend __joinKey = tostring(nicRef.id)
+| mv-expand ref = <fromVar>.properties.networkProfile.networkInterfaces
+| extend __fromKey = tostring(ref.id)
 | join kind=inner (
     Resources
     | where type =~ 'Microsoft.Network/networkInterfaces'
     | project <toVar> = pack_all()
-    | extend __joinKey = tostring(<toVar>.id)
-) on __joinKey
-| project-away __joinKey, __joinKey1, nicRef
+    | extend __toKey = tostring(<toVar>.id)
+) on $left.__fromKey == $right.__toKey
+| project-away __fromKey, __toKey, ref
 ```
 
 vm→disk (`joinRule`, single value):
@@ -250,14 +256,14 @@ vm→disk (`joinRule`, single value):
 Resources
 | where type =~ 'Microsoft.Compute/virtualMachines'
 | project <fromVar> = pack_all()
-| extend __joinKey = tostring(<fromVar>.properties.storageProfile.osDisk.managedDisk.id)
+| extend __fromKey = tostring(<fromVar>.properties.storageProfile.osDisk.managedDisk.id)
 | join kind=inner (
     Resources
     | where type =~ 'Microsoft.Compute/disks'
     | project <toVar> = pack_all()
-    | extend __joinKey = tostring(<toVar>.id)
-) on __joinKey
-| project-away __joinKey, __joinKey1
+    | extend __toKey = tostring(<toVar>.id)
+) on $left.__fromKey == $right.__toKey
+| project-away __fromKey, __toKey
 ```
 
 nic→subnet (`joinRuleNested` — array of ipConfigurations, ref field nested one level deeper):
@@ -265,16 +271,16 @@ nic→subnet (`joinRuleNested` — array of ipConfigurations, ref field nested o
 Resources
 | where type =~ 'Microsoft.Network/networkInterfaces'
 | project <fromVar> = pack_all()
-| mv-expand ipConfig = <fromVar>.properties.ipConfigurations
-| extend __joinKey = tostring(ipConfig.properties.subnet.id)
-| where isnotempty(__joinKey)
+| mv-expand item = <fromVar>.properties.ipConfigurations
+| extend __fromKey = tostring(item.properties.subnet.id)
+| where isnotempty(__fromKey)
 | join kind=inner (
     Resources
     | where type =~ 'Microsoft.Network/virtualNetworks/subnets'
     | project <toVar> = pack_all()
-    | extend __joinKey = tostring(<toVar>.id)
-) on __joinKey
-| project-away __joinKey, __joinKey1, ipConfig
+    | extend __toKey = tostring(<toVar>.id)
+) on $left.__fromKey == $right.__toKey
+| project-away __fromKey, __toKey, item
 ```
 
 nic→publicip (`joinRuleNested`, same shape — not every NIC has a public IP, hence `isnotempty`):
@@ -282,16 +288,16 @@ nic→publicip (`joinRuleNested`, same shape — not every NIC has a public IP, 
 Resources
 | where type =~ 'Microsoft.Network/networkInterfaces'
 | project <fromVar> = pack_all()
-| mv-expand ipConfig = <fromVar>.properties.ipConfigurations
-| extend __joinKey = tostring(ipConfig.properties.publicIPAddress.id)
-| where isnotempty(__joinKey)
+| mv-expand item = <fromVar>.properties.ipConfigurations
+| extend __fromKey = tostring(item.properties.publicIPAddress.id)
+| where isnotempty(__fromKey)
 | join kind=inner (
     Resources
     | where type =~ 'Microsoft.Network/publicIPAddresses'
     | project <toVar> = pack_all()
-    | extend __joinKey = tostring(<toVar>.id)
-) on __joinKey
-| project-away __joinKey, __joinKey1, ipConfig
+    | extend __toKey = tostring(<toVar>.id)
+) on $left.__fromKey == $right.__toKey
+| project-away __fromKey, __toKey, item
 ```
 
 subnet→vnet (`subnetToVnetRule` — a subnet's own resource ID is
@@ -300,39 +306,40 @@ subnet→vnet (`subnetToVnetRule` — a subnet's own resource ID is
 Resources
 | where type =~ 'Microsoft.Network/virtualNetworks/subnets'
 | project <fromVar> = pack_all()
-| extend __joinKey = substring(tostring(<fromVar>.id), 0, indexof(tostring(<fromVar>.id), "/subnets/"))
+| extend __fromKey = substring(tostring(<fromVar>.id), 0, indexof(tostring(<fromVar>.id), "/subnets/"))
 | join kind=inner (
     Resources
     | where type =~ 'Microsoft.Network/virtualNetworks'
     | project <toVar> = pack_all()
-    | extend __joinKey = tostring(<toVar>.id)
-) on __joinKey
-| project-away __joinKey, __joinKey1
+    | extend __toKey = tostring(<toVar>.id)
+) on $left.__fromKey == $right.__toKey
+| project-away __fromKey, __toKey
 ```
 
 aks→vnet (`aksToVnetRule` — two hops, reuses the subnet→vnet ID-derivation from above; the
-intermediate subnet is never bound to a Cypher variable, it only exists to carry the derived
-`__joinKey` from one join to the next):
+intermediate subnet is never bound to a Cypher variable, it only carries derived join keys from
+one join to the next — every one of its four scratch columns has its own distinct name, same
+reasoning as above):
 ```kql
 Resources
 | where type =~ 'Microsoft.ContainerService/managedClusters'
 | project <fromVar> = pack_all()
 | mv-expand pool = <fromVar>.properties.agentPoolProfiles
-| extend __subnetKey = tostring(pool.vnetSubnetID)
-| where isnotempty(__subnetKey)
+| extend __aksSubnetKey = tostring(pool.vnetSubnetID)
+| where isnotempty(__aksSubnetKey)
 | join kind=inner (
     Resources
     | where type =~ 'Microsoft.Network/virtualNetworks/subnets'
-    | extend __subnetKey = id, __joinKey = substring(id, 0, indexof(id, "/subnets/"))
-    | project __subnetKey, __joinKey
-) on __subnetKey
+    | extend __subnetKey2 = id, __subnetVnetKey = substring(id, 0, indexof(id, "/subnets/"))
+    | project __subnetKey2, __subnetVnetKey
+) on $left.__aksSubnetKey == $right.__subnetKey2
 | join kind=inner (
     Resources
     | where type =~ 'Microsoft.Network/virtualNetworks'
     | project <toVar> = pack_all()
-    | extend __joinKey = tostring(<toVar>.id)
-) on __joinKey
-| project-away __subnetKey, __subnetKey1, __joinKey, __joinKey1, pool
+    | extend __toKey = tostring(<toVar>.id)
+) on $left.__subnetVnetKey == $right.__toKey
+| project-away __aksSubnetKey, __subnetKey2, __subnetVnetKey, __toKey, pool
 ```
 
 These templates are the compiler's starting point, not a claim that every KQL detail (exact
