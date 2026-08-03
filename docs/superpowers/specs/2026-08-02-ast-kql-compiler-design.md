@@ -22,7 +22,7 @@ The full CypherCloud rewrite is sequenced as five sub-projects:
 
 - A new package, `pkg/compiler/kql`, exposing a single entry point:
   ```go
-  func Compile(ast *core.Expression, scope provider.Scope, resolver ResourceTypeResolver) (provider.CompiledQuery, error)
+  func Compile(ctx context.Context, ast *core.Expression, scope provider.Scope, resolver ResourceTypeResolver) (provider.CompiledQuery, error)
   ```
 - Support for the subset of the parsed grammar that makes sense against a read-only Azure Resource
   Graph backend: `MATCH` (kinded and kindless nodes, a small hand-mapped set of relationship
@@ -57,6 +57,11 @@ The full CypherCloud rewrite is sequenced as five sub-projects:
   changes to the already-merged `CompiledQuery`/`QueryResult` contracts from sub-project 1.
 - Relationship label text (`:CONTAINS` etc.) and arrow direction (`->` vs `<-`) are both ignored at
   compile time — see Architecture below for why.
+- `SubMatch` (a nested relationship pattern inside `WHERE`, e.g. `WHERE (v)-[:USES]->(:disk)`) — a
+  direct consequence of the "exactly one relationship per `MatchClause`" constraint below: a
+  `SubMatch` would need to introduce a second relationship join beyond the `MatchClause`'s own,
+  which is exactly the multi-hop chaining this sub-project doesn't support. The compiler returns a
+  clear "not yet supported" error for any `Filter` of type `"SubMatch"` rather than attempting it.
 
 ## Architecture
 
@@ -107,7 +112,7 @@ just passes its existing `provider.Provider` value straight through.
 ### `Compile` — top-level dispatch
 
 ```go
-func Compile(ast *core.Expression, scope provider.Scope, resolver ResourceTypeResolver) (provider.CompiledQuery, error) {
+func Compile(ctx context.Context, ast *core.Expression, scope provider.Scope, resolver ResourceTypeResolver) (provider.CompiledQuery, error) {
     // 1. Reject CREATE/SET/DELETE clauses immediately with a read-only error.
     // 2. Require exactly one MatchClause and one ReturnClause (the only supported
     //    top-level combination for a read-only compiler).
@@ -351,6 +356,13 @@ Each `KeyValuePair` → one KQL predicate:
 | `LESS_THAN_EQUALS` | `<=` |
 | `REGEX_COMPARE` | `matches regex` |
 | `CONTAINS` | `contains` |
+
+`KeyValuePair.Value` is `interface{}` and compiles by its runtime type: `string` → escaped KQL
+string literal, `int`/`float64` → the number rendered literally, `bool` → `true`/`false`,
+`*TemporalExpression` → see below. `nil` is a special case independent of the operator table
+above: `EQUALS` + `nil` compiles to `isnull(<path>)`, `NOT_EQUALS` + `nil` compiles to
+`isnotnull(<path>)`, and any other operator combined with a `nil` value is a compile error (`>
+null` etc. has no sensible meaning).
 
 `IsNegated` wraps the predicate in `not(...)`. Multiple `Filter`s in a `MatchClause.ExtraFilters`
 (joined by comma or `AND` in the source query — both already flattened into the same slice by the
