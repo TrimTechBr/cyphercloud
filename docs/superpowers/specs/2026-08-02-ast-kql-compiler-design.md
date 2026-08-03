@@ -467,3 +467,35 @@ through the already-built Azure provider's `NativeQuery` against the real subscr
 the generated KQL is not just plausible-looking but actually syntactically valid and executes
 successfully. This catches the class of bug unit tests structurally cannot: a KQL string that
 looks right but Azure's KQL parser rejects.
+
+This ceiling ("3-4 representative queries") turned out to be thin in practice: it let two real
+bugs through to a commit before the final whole-branch review flagged the gap and a follow-up live
+pass caught them (see the SKIP and ORDER BY/SUM corrections above). The final review also raised
+two further suspicions — that `WHERE`'s other operators (`CONTAINS`, `REGEX_COMPARE`, relational
+comparisons, temporal `ago()`) might need the same dynamic-type casting `ORDER BY`/`SUM` needed,
+and that `NativeQuery`'s `ResultTruncated` check might false-positive on every query this compiler
+produces (since its output always has `take`/dynamic columns, two of the documented triggers for
+that flag). Both were checked live and found NOT to be bugs: every `WHERE` operator (all 8, plus
+both temporal shapes) succeeded against real dynamic-typed data with no casting needed — Kusto's
+`where` clause does implicit dynamic-to-scalar coercion where `order by`/`sum()` do not — and
+`ResultTruncated` behaves correctly: a query with an explicit `take N` below the true total
+returns cleanly (verified with `take 999` against 5,577+ real matching resources), while a query
+with no limit that exceeds ARG's ~1000-row cap correctly errors, exactly as sub-project 3 designed
+it to. Recorded here so a future reader doesn't re-open either question from scratch.
+
+Known, deliberately-unaddressed gaps surfaced by this same live-testing round, narrow enough not to
+warrant a fix but real enough to be worth stating explicitly:
+- `ORDER BY` can now only reference a field that also appears in `RETURN` — a direct, unavoidable
+  consequence of the KQL `project`/`summarize` stage renaming columns before `order by` runs (see
+  the RETURN compilation section's `outputAlias` mechanism). `RETURN v.name ORDER BY v.location` is
+  valid Cypher but is now a clear compile error rather than a silent wrong result.
+- `SKIP`+`LIMIT` paging has no row-order guarantee unless the query also has an `ORDER BY` —
+  matching both Azure Resource Graph's and Cypher's own documented behavior, not a defect of this
+  compiler, but worth knowing before relying on stable pagination.
+- A relationship pattern with a kindless endpoint (e.g. `(v:vm)-[:X]->(n)`) produces an unhelpful
+  "unrecognized resource kind \"\"" error rather than a clear "relationship endpoints must specify
+  a kind" message — kindless nodes are only fully supported for the single-node `MATCH` case.
+- Neither `WHERE` nor `RETURN` currently verify that a JsonPath's root variable is actually bound
+  by the `MATCH` clause (e.g. `MATCH (v:vm) RETURN x.name` compiles cleanly and only fails when
+  Azure rejects the resulting KQL) — a real gap, but one that still fails loudly (a remote 400) 
+  rather than silently, so it was not treated as blocking.
