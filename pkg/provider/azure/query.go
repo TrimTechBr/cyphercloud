@@ -22,6 +22,7 @@ func (p *Provider) NativeQuery(ctx context.Context, query provider.CompiledQuery
 	resp, err := p.resourceGraph.Resources(ctx, armresourcegraph.QueryRequest{
 		Query:         &query.Raw,
 		Subscriptions: subs,
+		Options:       queryRequestOptions(query),
 	}, nil)
 	if err != nil {
 		return provider.QueryResult{}, fmt.Errorf("querying Azure Resource Graph: %w", err)
@@ -34,6 +35,24 @@ func (p *Provider) NativeQuery(ctx context.Context, query provider.CompiledQuery
 		return provider.QueryResult{}, fmt.Errorf("parsing Resource Graph response: %w", err)
 	}
 	return provider.QueryResult{Rows: rows}, nil
+}
+
+// queryRequestOptions builds the ARG request options carrying Skip/Limit, or nil if
+// neither is set (armresourcegraph.QueryRequest.Options is optional).
+func queryRequestOptions(query provider.CompiledQuery) *armresourcegraph.QueryRequestOptions {
+	if query.Skip == nil && query.Limit == nil {
+		return nil
+	}
+	options := &armresourcegraph.QueryRequestOptions{}
+	if query.Skip != nil {
+		skip := int32(*query.Skip)
+		options.Skip = &skip
+	}
+	if query.Limit != nil {
+		top := int32(*query.Limit)
+		options.Top = &top
+	}
+	return options
 }
 
 func (p *Provider) ListResources(ctx context.Context, resourceType string, scope provider.Scope) ([]provider.ResourceRef, error) {
