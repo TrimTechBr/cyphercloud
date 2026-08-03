@@ -26,6 +26,14 @@ type returnCompilation struct {
 func compileReturnClause(rc *core.ReturnClause) (returnCompilation, error) {
 	var stages []string
 
+	// outputAlias maps every name a caller could plausibly write in ORDER BY (a
+	// plain item's original JsonPath, or any item's final output alias) to that
+	// item's actual output column name. This is needed because the projection/
+	// summarize stage below renames columns, and by the time ORDER BY runs later
+	// in the pipeline, only the renamed column exists -- referencing the original
+	// JsonPath (as OrderByItem.Field always holds, per the parser) would fail.
+	outputAlias := make(map[string]string)
+
 	hasAggregate := false
 	for _, item := range rc.Items {
 		if item.Aggregate != "" {
@@ -43,13 +51,18 @@ func compileReturnClause(rc *core.ReturnClause) (returnCompilation, error) {
 				if alias == "" {
 					alias = "count"
 				}
+				outputAlias[alias] = alias
 				parts = append(parts, fmt.Sprintf("%s = count()", alias))
 			case "SUM":
 				alias := item.Alias
 				if alias == "" {
 					alias = "sum"
 				}
-				parts = append(parts, fmt.Sprintf("%s = sum(%s)", alias, item.JsonPath))
+				outputAlias[alias] = alias
+				// todouble() is required: item.JsonPath resolves off a pack_all()'d
+				// dynamic-typed MATCH variable, and Azure Resource Graph's sum()
+				// rejects a raw dynamic argument (confirmed live against real data).
+				parts = append(parts, fmt.Sprintf("%s = sum(todouble(%s))", alias, item.JsonPath))
 			default:
 				return returnCompilation{}, fmt.Errorf("RETURN item %q has no aggregate but appears alongside an aggregated item — mixing plain and aggregated RETURN items is not supported", item.JsonPath)
 			}
@@ -62,6 +75,8 @@ func compileReturnClause(rc *core.ReturnClause) (returnCompilation, error) {
 			if alias == "" {
 				alias = returnAliasSanitizer.Replace(item.JsonPath)
 			}
+			outputAlias[item.JsonPath] = alias
+			outputAlias[alias] = alias
 			parts = append(parts, fmt.Sprintf("%s = %s", alias, item.JsonPath))
 		}
 		stages = append(stages, "project "+strings.Join(parts, ", "))
@@ -70,11 +85,22 @@ func compileReturnClause(rc *core.ReturnClause) (returnCompilation, error) {
 	if len(rc.OrderBy) > 0 {
 		var parts []string
 		for _, ob := range rc.OrderBy {
+			alias, ok := outputAlias[ob.Field]
+			if !ok {
+				return returnCompilation{}, fmt.Errorf("ORDER BY field %q does not match any RETURN item", ob.Field)
+			}
 			dir := "asc"
 			if strings.EqualFold(ob.Direction, "DESC") {
 				dir = "desc"
 			}
-			parts = append(parts, fmt.Sprintf("%s %s", ob.Field, dir))
+			// tostring() is required: the referenced column is dynamic-typed (it
+			// originates from a pack_all()'d MATCH variable), and Azure Resource
+			// Graph's order-by rejects a raw dynamic sort key (confirmed live).
+			// This produces correct lexicographic ordering for string fields (the
+			// common case: name, location, resourceGroup) but not correct numeric
+			// ordering for numeric fields (e.g. "10" sorts before "9" as strings)
+			// -- a known, documented limitation, not something this fix solves.
+			parts = append(parts, fmt.Sprintf("tostring(%s) %s", alias, dir))
 		}
 		stages = append(stages, "order by "+strings.Join(parts, ", "))
 	}

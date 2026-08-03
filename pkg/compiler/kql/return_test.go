@@ -80,7 +80,7 @@ func TestCompileReturnClause_Sum(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	want := "summarize totalGB = sum(d.sizeGB)"
+	want := "summarize totalGB = sum(todouble(d.sizeGB))"
 	if got.Stage != want {
 		t.Errorf("got %q, want %q", got.Stage, want)
 	}
@@ -95,9 +95,35 @@ func TestCompileReturnClause_OrderBy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	want := "project v_name = v.name | order by v.name desc"
+	want := "project v_name = v.name | order by tostring(v_name) desc"
 	if got.Stage != want {
 		t.Errorf("got %q, want %q", got.Stage, want)
+	}
+}
+
+func TestCompileReturnClause_OrderByExplicitAlias(t *testing.T) {
+	rc := &core.ReturnClause{
+		Items:   []*core.ReturnItem{{JsonPath: "v.name", Alias: "n"}},
+		OrderBy: []*core.OrderByItem{{Field: "n", Direction: "ASC"}},
+	}
+	got, err := compileReturnClause(rc)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := "project n = v.name | order by tostring(n) asc"
+	if got.Stage != want {
+		t.Errorf("got %q, want %q", got.Stage, want)
+	}
+}
+
+func TestCompileReturnClause_OrderByUnknownFieldIsError(t *testing.T) {
+	rc := &core.ReturnClause{
+		Items:   []*core.ReturnItem{{JsonPath: "v.name"}},
+		OrderBy: []*core.OrderByItem{{Field: "v.somethingElse", Direction: "ASC"}},
+	}
+	_, err := compileReturnClause(rc)
+	if err == nil {
+		t.Fatal("expected error for an ORDER BY field not matching any RETURN item, got nil")
 	}
 }
 
