@@ -20,7 +20,7 @@ func runTestCommand(t *testing.T, testName, envVar string, allowNonZeroExit bool
 	err := cmd.Run()
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok && allowNonZeroExit {
-			// A non-zero exit is expected here: newProvider() always errors
+			// A non-zero exit is expected here: newExecutor() always errors
 			// (no cloud provider exists yet — see cmd/cyphercloud/api.go) and
 			// this caller's command path calls os.Exit on that error.
 			_ = exitErr
@@ -63,12 +63,13 @@ func TestMainHelper(t *testing.T) {
 }
 
 func TestCyphernetesShellNoFlag(t *testing.T) {
-	// newProvider() always errors until a real cloud provider exists (see
-	// cmd/cyphercloud/api.go), so the shell never reaches its prompt/help
-	// text — it prints the provider error and returns instead.
+	// newExecutor() always errors until a cloud is configured (see
+	// cmd/cyphercloud/api.go), so the shell never reaches initAndRunShell —
+	// it prints the executor error and returns instead. The helper still
+	// prints shellPrompt() itself afterward, independent of what Run did.
 	stdout, _ := runTestCommand(t, "TestCyphernetesShellNoFlagHelper", "TEST_SHELL_NO_FLAG", false)
-	checkOutput(t, stdout, "Error creating provider: no provider configured yet", "\"cyphernetes shell\"", false)
-	checkPrompt(t, stdout, "\\033\\[32m\\(.*\\) default »\\033\\[0m ", "\"cyphernetes shell\"")
+	checkOutput(t, stdout, "Error creating executor: no cloud configured", "\"cyphernetes shell\"", false)
+	checkPrompt(t, stdout, "\\033\\[32mcyphercloud »\\033\\[0m ", "\"cyphernetes shell\"")
 }
 
 func TestCyphernetesShellNoFlagHelper(t *testing.T) {
@@ -80,48 +81,12 @@ func TestCyphernetesShellNoFlagHelper(t *testing.T) {
 	fmt.Print(shellPrompt())
 }
 
-func TestCyphernetesShellWithAllNamespacesFlag(t *testing.T) {
-	// newProvider() always errors (see TestCyphernetesShellNoFlag), so the
-	// shell returns before initAndRunShell ever applies core.AllNamespaces
-	// to core.Namespace — the prompt stays the default, not "ALL NAMESPACES".
-	stdout, _ := runTestCommand(t, "TestCyphernetesShellWithAllNamespacesFlagHelper", "TEST_SHELL_ALL_NAMESPACES", false)
-	checkOutput(t, stdout, "Error creating provider: no provider configured yet", "\"cyphernetes shell -A\"", false)
-	checkPrompt(t, stdout, "\\033\\[32m\\(.*\\) default »\\033\\[0m ", "\"cyphernetes shell -A\"")
-}
-
-func TestCyphernetesShellWithAllNamespacesFlagHelper(t *testing.T) {
-	if os.Getenv("TEST_SHELL_ALL_NAMESPACES") != "1" {
-		return
-	}
-	os.Args = []string{"cyphernetes", "shell", "-A"}
-	main()
-	fmt.Print(shellPrompt())
-}
-
 func TestCyphernetesShellWithHelpFlagHelper(t *testing.T) {
 	if os.Getenv("TEST_SHELL_HELP") != "1" {
 		return
 	}
 	os.Args = []string{"cyphernetes", "shell", "-h"}
 	main()
-}
-
-func TestCyphernetesShellWithNamespaceFlag(t *testing.T) {
-	// newProvider() always errors (see TestCyphernetesShellNoFlag). The
-	// prompt still reflects "custom-namespace" because -n binds directly to
-	// core.Namespace as a flag default, independent of provider setup.
-	stdout, _ := runTestCommand(t, "TestCyphernetesShellWithNamespaceFlagHelper", "TEST_SHELL_NAMESPACE", false)
-	checkOutput(t, stdout, "Error creating provider: no provider configured yet", "\"cyphernetes shell -n custom-namespace\"", false)
-	checkPrompt(t, stdout, "\\033\\[32m\\(.*\\) custom-namespace »\\033\\[0m ", "\"cyphernetes shell -n custom-namespace\"")
-}
-
-func TestCyphernetesShellWithNamespaceFlagHelper(t *testing.T) {
-	if os.Getenv("TEST_SHELL_NAMESPACE") != "1" {
-		return
-	}
-	os.Args = []string{"cyphernetes", "shell", "-n", "custom-namespace"}
-	main()
-	fmt.Print(shellPrompt())
 }
 
 func TestCyphernetesShellWithLogLevelFlag(t *testing.T) {
@@ -138,10 +103,10 @@ func TestCyphernetesShellWithLogLevelFlagHelper(t *testing.T) {
 }
 
 func TestCyphernetesShellNoColorFlag(t *testing.T) {
-	// newProvider() always errors (see TestCyphernetesShellNoFlag).
+	// newExecutor() always errors (see TestCyphernetesShellNoFlag).
 	stdout, _ := runTestCommand(t, "TestCyphernetesShellNoColorFlagHelper", "TEST_SHELL_NO_COLOR", false)
-	checkOutput(t, stdout, "Error creating provider: no provider configured yet", "\"cyphernetes shell --no-color\"", false)
-	checkPrompt(t, stdout, "(.*) default » ", "\"cyphernetes shell --no-color\"")
+	checkOutput(t, stdout, "Error creating executor: no cloud configured", "\"cyphernetes shell --no-color\"", false)
+	checkPrompt(t, stdout, "cyphercloud » ", "\"cyphernetes shell --no-color\"")
 }
 
 func TestCyphernetesShellNoColorFlagHelper(t *testing.T) {
@@ -154,12 +119,12 @@ func TestCyphernetesShellNoColorFlagHelper(t *testing.T) {
 }
 
 func TestCyphernetesQueryQuietMode(t *testing.T) {
-	// newProvider() always errors (see TestCyphernetesShellNoFlag), and the
+	// newExecutor() always errors (see TestCyphernetesShellNoFlag), and the
 	// query command's Run calls os.Exit(1) directly on that error — so this
 	// subprocess legitimately exits non-zero.
 	stdout, stderr := runTestCommand(t, "TestCyphernetesQueryQuietModeHelper", "TEST_CYPHERNETES_QUERY_QUIET_MODE", true)
 	checkOutput(t, stdout, "Initializing relationships", "\"cyphernetes query 'match (p:pod) return p'\"", true)
-	checkOutput(t, stderr, "no provider configured yet", "\"cyphernetes query 'match (p:pod) return p'\"", false)
+	checkOutput(t, stderr, "no cloud configured", "\"cyphernetes query 'match (p:pod) return p'\"", false)
 }
 
 func TestCyphernetesQueryQuietModeHelper(t *testing.T) {

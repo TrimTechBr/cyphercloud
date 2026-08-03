@@ -13,7 +13,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/TrimTechBr/cyphercloud/pkg/core"
 	"github.com/gin-gonic/gin"
 	"github.com/spf13/cobra"
 )
@@ -82,18 +81,11 @@ func runWeb(cmd *cobra.Command, args []string) {
 
 	url := fmt.Sprintf("http://localhost:%s", port)
 
-	// Create the provider
-	provider, err := newProvider()
+	// Create the executor
+	exec, err := newExecutorFunc(cmd)
 	if err != nil {
-		fmt.Printf("Error creating provider: %v\n", err)
+		fmt.Printf("Error creating executor: %v\n", err)
 		os.Exit(1)
-	}
-
-	// Initialize the executor instance with the provider
-	executor = core.GetQueryExecutorInstance(provider)
-	if executor == nil {
-		fmt.Printf("Error initializing query executor\n")
-		return
 	}
 
 	// Set Gin to release mode to disable logging
@@ -101,7 +93,7 @@ func runWeb(cmd *cobra.Command, args []string) {
 	router := gin.New()
 
 	// Setup API routes first
-	setupAPIRoutes(router)
+	setupAPIRoutes(router, exec)
 
 	// Serve embedded files from the 'web' directory
 	webContent, err := fs.Sub(webFS, "web")
