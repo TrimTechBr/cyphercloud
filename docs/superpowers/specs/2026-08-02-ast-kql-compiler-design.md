@@ -53,8 +53,10 @@ The full CypherCloud rewrite is sequenced as five sub-projects:
   `properties.storageProfile.osDisk`, not `dataDisks[]` (documented gap, not silently wrong: the
   relationship still compiles, it just won't join on data disks). Any node-kind pair without a
   table entry is a compile error, never a silent no-op.
-- Streaming/pagination beyond `SKIP`+`LIMIT` expressed as KQL text (`row_number()`-based) — no
-  changes to the already-merged `CompiledQuery`/`QueryResult` contracts from sub-project 1.
+- Streaming/pagination beyond a single `SKIP`+`LIMIT` window per query — no cursor/next-page
+  support. (This bullet originally also said no changes to `CompiledQuery` would be needed for
+  `SKIP` — that turned out to be wrong; see the RETURN compilation section below for what actually
+  changed and why, discovered via this plan's own live-validation step.)
 - Relationship label text (`:CONTAINS` etc.) and arrow direction (`->` vs `<-`) are both ignored at
   compile time — see Architecture below for why.
 - `SubMatch` (a nested relationship pattern inside `WHERE`, e.g. `WHERE (v)-[:USES]->(:disk)`) — a
@@ -123,11 +125,14 @@ func Compile(ctx context.Context, ast *core.Expression, scope provider.Scope, re
     // 4. Compile the MatchClause's ExtraFilters (the WHERE clause) into "| where ..."
     //    stages appended after the relevant join.
     // 5. Compile the ReturnClause into "| project ..." / "| summarize ..." plus
-    //    "| order by ...", "| serialize | extend rn = row_number() | where rn > N"
-    //    (SKIP), "| take N" (LIMIT), in that order.
+    //    "| order by ...", and "| take N" for LIMIT -- but only when SKIP is absent.
+    //    SKIP has no KQL-text form at all (see RETURN compilation below): when
+    //    present, it and LIMIT both become CompiledQuery.Skip/Limit fields instead
+    //    of KQL stages.
     // 6. Join every stage with " | " into the final Raw string.
-    // 7. Return provider.CompiledQuery{Raw: <kql>, Scope: scope} -- scope is a pure
-    //    passthrough, the compiler makes no decisions about it.
+    // 7. Return provider.CompiledQuery{Raw: <kql>, Scope: scope, Skip: <from step 5>,
+    //    Limit: <from step 5, only when Skip is set>} -- scope is a pure passthrough,
+    //    the compiler makes no decisions about it.
 }
 ```
 
@@ -397,9 +402,27 @@ introducing new ones into `RETURN`.
 - `Aggregate == "COUNT"` → `| summarize <alias, default "count"> = count()`.
 - `Aggregate == "SUM"` → `| summarize <alias, default "sum"> = sum(<jsonpath>)`.
 - `OrderBy` → `| order by <field> asc|desc`.
-- `Skip` (non-nil) → `| serialize | extend rn = row_number() | where rn > <skip>`.
-- `Limit` (non-nil) → `| take <limit>` (appended after any `Skip` stage, matching Cypher's
-  documented "skip applies before limit" semantics).
+- `Limit` (non-nil), when `Skip` is nil → `| take <limit>`.
+- `Skip` (non-nil) → **not** expressed in KQL text at all. Live validation during this plan's
+  final task found Azure Resource Graph has no in-query `SKIP`: it is purely an API-level control
+  (`QueryRequestOptions.Skip`, an `*int32` on the request), and per Microsoft's own docs, "If
+  `limit` or `take` are used in the query, `skip` is ignored" — so a KQL-text approach was never
+  going to work, not even with different syntax than the `serialize`/`row_number()` attempt this
+  plan originally shipped (which Resource Graph's restricted KQL dialect rejects outright:
+  `serialize` isn't in Resource Graph's supported-operator list at all). The fix: `CompiledQuery`
+  (`pkg/provider/interface.go`) gains two new fields, `Skip *int` and `Limit *int`, carrying
+  pagination as data alongside `Raw` instead of inside it. When `ReturnClause.Skip` is set,
+  `compileReturnClause` populates these fields instead of emitting `take`/`serialize` KQL stages
+  (and `ReturnClause.Limit`, if also set, moves to `CompiledQuery.Limit` too, since Resource
+  Graph's "skip is ignored when a KQL take/limit is present" rule means both must travel the same
+  way once either does). The Azure provider's `NativeQuery` (`pkg/provider/azure/query.go`) maps
+  `CompiledQuery.Skip`/`Limit` onto `armresourcegraph.QueryRequestOptions.Skip`/`Top` (the SDK's
+  own field, `*int32` — note the Azure SDK calls it `Top`, but `CompiledQuery` deliberately keeps
+  the cloud-agnostic name `Limit` matching the rest of this codebase's vocabulary; the KQL-specific
+  name only appears at the Azure-provider translation boundary). This was NOT anticipated in the
+  original Non-Goals (which claimed no `CompiledQuery` changes would be needed) — it's a real,
+  necessary correction discovered by this plan's own mandatory live-validation step, exactly the
+  class of bug that step exists to catch.
 
 ## Data Flow
 
