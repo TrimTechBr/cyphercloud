@@ -1,0 +1,355 @@
+# AST→KQL Compiler — Design
+
+## Context
+
+This is the fourth sub-project of the CypherCloud rewrite. The first three built the cloud-agnostic
+`Provider` interface + `Config` system, removed all Kubernetes-specific code, and implemented the
+Azure provider (`pkg/provider/azure`, backed by Azure Resource Graph and the Subscriptions API,
+merged via [PR #1](https://github.com/TrimTechBr/cyphercloud/pull/1)). This sub-project builds the
+missing piece between them: a compiler that walks the already-parsed Cypher-like AST
+(`pkg/core`'s `*Expression`) and produces the KQL query text (`provider.CompiledQuery.Raw`) that
+the Azure provider's `NativeQuery` executes.
+
+The full CypherCloud rewrite is sequenced as five sub-projects:
+1. Provider interface & Config (done)
+2. Remove Kubernetes provider (done)
+3. Azure provider (done — [PR #1](https://github.com/TrimTechBr/cyphercloud/pull/1))
+4. **AST→KQL compiler (this document)**
+5. CLI wiring (`--cloud` flag, wiring the compiler and Azure provider into
+   `cmd/cyphercloud`'s `newProvider()` stub and `pkg/core/engine.go`'s `QueryExecutor.Execute`)
+
+## Goals
+
+- A new package, `pkg/compiler/kql`, exposing a single entry point:
+  ```go
+  func Compile(ast *core.Expression, scope provider.Scope, resolver ResourceTypeResolver) (provider.CompiledQuery, error)
+  ```
+- Support for the subset of the parsed grammar that makes sense against a read-only Azure Resource
+  Graph backend: `MATCH` (kinded and kindless nodes, a small hand-mapped set of relationship
+  patterns), `WHERE` (all current comparison operators, negation, temporal expressions), `RETURN`
+  (projection, aliasing, `COUNT`/`SUM` aggregation, `ORDER BY`, `LIMIT`, `SKIP`/`OFFSET`).
+- A small, explicit relationship table (6 entries) covering the most common VM/network graph:
+  vm↔nic, vm↔disk, nic↔subnet, nic↔publicip, subnet↔vnet, aks↔vnet.
+- Fully unit-testable without network access — a fake `ResourceTypeResolver` stands in for any
+  real provider.
+- A manual (non-CI) validation step running a handful of representative compiled queries against
+  the real Azure subscription via the already-built Azure provider, to catch KQL syntax errors
+  that unit tests (which only check the generated string) cannot.
+
+## Non-Goals
+
+- Wiring this compiler into `pkg/core/engine.go`'s `QueryExecutor.Execute` or into
+  `cmd/cyphercloud` — that is sub-project 5's job, mirroring how sub-project 3 left the Azure
+  provider unwired from the CLI. This sub-project delivers `Compile()` as a standalone, fully
+  tested function; nothing in `pkg/core` or `cmd/` changes.
+- `WITH` and `OR` — neither exists in the current grammar (`pkg/core/types.go`/`parser.go`), so
+  there is nothing to compile.
+- `CREATE`/`SET`/`DELETE` — still parse (dead grammar kept from an earlier sub-project's decision)
+  but the compiler returns a clear "read-only" error rather than attempting to compile them.
+- Kindless-node "try every possible kind" expansion — the old Kubernetes engine's mechanism for
+  this is deleted. A kindless node instead compiles to no `type` filter at all, which is a natural
+  fit for Azure Resource Graph's schema-less `Resources` table.
+- Full relationship coverage beyond the 6-entry table — notably `vm→disk` only covers
+  `properties.storageProfile.osDisk`, not `dataDisks[]` (documented gap, not silently wrong: the
+  relationship still compiles, it just won't join on data disks). Any node-kind pair without a
+  table entry is a compile error, never a silent no-op.
+- Streaming/pagination beyond `SKIP`+`LIMIT` expressed as KQL text (`row_number()`-based) — no
+  changes to the already-merged `CompiledQuery`/`QueryResult` contracts from sub-project 1.
+- Relationship label text (`:CONTAINS` etc.) and arrow direction (`->` vs `<-`) are both ignored at
+  compile time — see Architecture below for why.
+
+## Architecture
+
+### Package layout and dependency direction
+
+```
+pkg/compiler/kql/
+  compiler.go          # Compile() entry point, top-level clause dispatch
+  match.go             # node-kind filters, relationship-table lookup and join generation
+  relationships.go     # the 6-entry relationship table
+  where.go             # WHERE/Filter -> KQL predicate compilation, temporal expressions
+  return.go            # RETURN -> project/summarize/order by/take/skip compilation
+  kqlstring.go          # KQL string-literal escaping (local to this package)
+  *_test.go
+```
+
+`pkg/compiler/kql` imports `pkg/core` (for the AST types: `*Expression`, `*MatchClause`,
+`*Filter`, `*ReturnClause`, etc.) and `pkg/provider` (for `Scope`, `CompiledQuery`). Neither
+`pkg/core` nor `pkg/provider` imports `pkg/compiler/kql` — there is no cycle, and no change to
+either package is needed for this sub-project.
+
+```go
+type ResourceTypeResolver interface {
+    ResolveResourceType(ctx context.Context, kind string) (string, error)
+}
+```
+
+This interface is deliberately narrow — `provider.Provider` (already the Tier 1 interface every
+concrete provider implements) satisfies it structurally with no adapter. A caller (sub-project 5)
+just passes its existing `provider.Provider` value straight through.
+
+### Why the compiler doesn't live in `pkg/core` or `pkg/provider/azure`
+
+- Putting it in `pkg/core` would make the cloud-agnostic core aware of a specific target dialect
+  (KQL), which is backwards from the Tier 1/Tier 2 provider architecture — a hypothetical future
+  SQL-based dialect (for an AWS/GCP provider with its own native query language) would need a
+  parallel package anyway, and `pkg/core` would become a dumping ground for N dialect compilers.
+- Putting it in `pkg/provider/azure` would couple query compilation to one specific provider
+  implementation, when the natural boundary is "produces KQL" (a dialect), not "is the Azure
+  provider" (a cloud). `pkg/compiler/kql` can be reused by a hypothetical second KQL-speaking
+  provider without depending on `pkg/provider/azure` at all.
+- A sibling top-level package (`pkg/compiler/kql`, alongside `pkg/core`, `pkg/provider`,
+  `pkg/config`) keeps the dependency graph a simple DAG: `compiler/kql` depends on `core` and
+  `provider`; nothing depends on `compiler/kql` until sub-project 5 wires it in.
+
+## Components
+
+### `Compile` — top-level dispatch
+
+```go
+func Compile(ast *core.Expression, scope provider.Scope, resolver ResourceTypeResolver) (provider.CompiledQuery, error) {
+    // 1. Reject CREATE/SET/DELETE clauses immediately with a read-only error.
+    // 2. Require exactly one MatchClause and one ReturnClause (the only supported
+    //    top-level combination for a read-only compiler).
+    // 3. Compile the MatchClause: node-kind filters + relationship joins -> a KQL
+    //    "Resources | where ... | join ..." pipeline, tracking which pipeline stage
+    //    corresponds to which MATCH variable name (needed so WHERE/RETURN can
+    //    reference the right stage's columns).
+    // 4. Compile the MatchClause's ExtraFilters (the WHERE clause) into "| where ..."
+    //    stages appended after the relevant join.
+    // 5. Compile the ReturnClause into "| project ..." / "| summarize ..." plus
+    //    "| order by ...", "| serialize | extend rn = row_number() | where rn > N"
+    //    (SKIP), "| take N" (LIMIT), in that order.
+    // 6. Join every stage with " | " into the final Raw string.
+    // 7. Return provider.CompiledQuery{Raw: <kql>, Scope: scope} -- scope is a pure
+    //    passthrough, the compiler makes no decisions about it.
+}
+```
+
+### Node-kind compilation (`match.go`)
+
+Each `NodePattern.ResourceProperties`:
+- `Kind != ""` → resolve via `resolver.ResolveResourceType(ctx, kind)`, emit
+  `| where type =~ '<canonical-type>'` scoped to that variable's pipeline stage.
+- `Kind == ""` (kindless) → no `type` filter at all for that stage.
+- Inline `{prop: val}` properties on a node pattern compile the same way a `WHERE` condition would
+  (see below) — Cypher allows both forms for the same thing.
+
+### Relationship table (`relationships.go`)
+
+```go
+type relationshipRule struct {
+    FromType   string // canonical Azure type of the pattern's left/right node (order-independent — see below)
+    ToType     string // canonical Azure type of the other node
+    Compile    func(fromAlias, toAlias string) string // returns the KQL join pipeline for this pair
+}
+```
+
+Five of the six entries share one shape (filter FromType, optionally `mv-expand` an array
+reference field, join against a filtered ToType) and are built through a small shared helper,
+`joinRule(fromType, toType, refPath string, isArray bool) relationshipRule`. The sixth
+(`aks→vnet`) is a genuine two-hop chain and gets its own `Compile` function reusing the same
+subnet-ID-derivation logic as `subnet→vnet`. This is an intentional, narrow exception — the table
+is not forced into a shape that doesn't fit it, but every entry still produces a complete,
+self-contained KQL pipeline with no special-casing in `Compile` (the top-level dispatcher) itself.
+
+```go
+var relationshipTable = []relationshipRule{
+    joinRule("Microsoft.Compute/virtualMachines", "Microsoft.Network/networkInterfaces",
+        "properties.networkProfile.networkInterfaces", true),
+    joinRule("Microsoft.Compute/virtualMachines", "Microsoft.Compute/disks",
+        "properties.storageProfile.osDisk.managedDisk", false), // dataDisks[] not covered — documented gap
+    joinRuleNested("Microsoft.Network/networkInterfaces", "Microsoft.Network/virtualNetworks/subnets",
+        "properties.ipConfigurations", "properties.subnet.id"),
+    joinRuleNested("Microsoft.Network/networkInterfaces", "Microsoft.Network/publicIPAddresses",
+        "properties.ipConfigurations", "properties.publicIPAddress.id"),
+    subnetToVnetRule, // derived from the subnet's own resource ID, not a property
+    aksToVnetRule,    // two-hop: aks -> subnet (via vnetSubnetID) -> vnet (via subnet's own ID)
+}
+```
+
+Lookup is **order-independent and label-independent**: given a `Relationship`'s two node kinds
+(resolved to canonical types), the table is checked for a match in either position — matching
+`(FromType, ToType)` or `(ToType, FromType)` — since relationship direction (`->` vs `<-`) is
+ignored per the approved design decision. The relationship's `Kind` label text (e.g. `:CONTAINS`)
+is not consulted at all — a pattern like `(v:vm)-[:CONTAINS]->(n:nic)` and
+`(v:vm)-[:ANYTHING]->(n:nic)` compile identically, since a given resource-type pair has exactly
+one real Azure reference to join on. **No matching entry for a given kind pair is a compile
+error**, naming both kinds and listing the supported pairs.
+
+**Exact KQL produced by each entry** (`fromAlias`/`toAlias` are the compiler's internal pipeline
+variable names for the two joined stages, not user-facing):
+
+vm→nic (`joinRule`, array):
+```kql
+Resources
+| where type =~ 'Microsoft.Compute/virtualMachines'
+| mv-expand nicRef = properties.networkProfile.networkInterfaces
+| extend nicId = tostring(nicRef.id)
+| join kind=inner (
+    Resources
+    | where type =~ 'Microsoft.Network/networkInterfaces'
+    | extend nicId = id
+) on nicId
+```
+
+vm→disk (`joinRule`, single value):
+```kql
+Resources
+| where type =~ 'Microsoft.Compute/virtualMachines'
+| extend diskId = tostring(properties.storageProfile.osDisk.managedDisk.id)
+| join kind=inner (
+    Resources
+    | where type =~ 'Microsoft.Compute/disks'
+    | extend diskId = id
+) on diskId
+```
+
+nic→subnet (`joinRuleNested` — array of ipConfigurations, ref field nested one level deeper):
+```kql
+Resources
+| where type =~ 'Microsoft.Network/networkInterfaces'
+| mv-expand ipConfig = properties.ipConfigurations
+| extend subnetId = tostring(ipConfig.properties.subnet.id)
+| where isnotempty(subnetId)
+| join kind=inner (
+    Resources
+    | where type =~ 'Microsoft.Network/virtualNetworks/subnets'
+    | extend subnetId = id
+) on subnetId
+```
+
+nic→publicip (`joinRuleNested`, same shape — not every NIC has a public IP, hence `isnotempty`):
+```kql
+Resources
+| where type =~ 'Microsoft.Network/networkInterfaces'
+| mv-expand ipConfig = properties.ipConfigurations
+| extend publicIpId = tostring(ipConfig.properties.publicIPAddress.id)
+| where isnotempty(publicIpId)
+| join kind=inner (
+    Resources
+    | where type =~ 'Microsoft.Network/publicIPAddresses'
+    | extend publicIpId = id
+) on publicIpId
+```
+
+subnet→vnet (`subnetToVnetRule` — a subnet's own resource ID is
+`.../virtualNetworks/<vnet>/subnets/<subnet>`, so the vnet's ID is everything before `/subnets/`):
+```kql
+Resources
+| where type =~ 'Microsoft.Network/virtualNetworks/subnets'
+| extend vnetId = substring(id, 0, indexof(id, "/subnets/"))
+| join kind=inner (
+    Resources
+    | where type =~ 'Microsoft.Network/virtualNetworks'
+    | extend vnetId = id
+) on vnetId
+```
+
+aks→vnet (`aksToVnetRule` — two hops, reuses the subnet→vnet ID-derivation from above):
+```kql
+Resources
+| where type =~ 'Microsoft.ContainerService/managedClusters'
+| mv-expand pool = properties.agentPoolProfiles
+| extend subnetId = tostring(pool.vnetSubnetID)
+| where isnotempty(subnetId)
+| join kind=inner (
+    Resources
+    | where type =~ 'Microsoft.Network/virtualNetworks/subnets'
+    | extend subnetId = id, vnetId = substring(id, 0, indexof(id, "/subnets/"))
+) on subnetId
+| join kind=inner (
+    Resources
+    | where type =~ 'Microsoft.Network/virtualNetworks'
+    | extend vnetId = id
+) on vnetId
+```
+
+### WHERE compilation (`where.go`)
+
+Each `KeyValuePair` → one KQL predicate:
+
+| AST `Operator` | KQL |
+|---|---|
+| `EQUALS` | `==` |
+| `NOT_EQUALS` | `!=` |
+| `GREATER_THAN` | `>` |
+| `LESS_THAN` | `<` |
+| `GREATER_THAN_EQUALS` | `>=` |
+| `LESS_THAN_EQUALS` | `<=` |
+| `REGEX_COMPARE` | `matches regex` |
+| `CONTAINS` | `contains` |
+
+`IsNegated` wraps the predicate in `not(...)`. Multiple `Filter`s in a `MatchClause.ExtraFilters`
+(joined by comma or `AND` in the source query — both already flattened into the same slice by the
+parser) compile to a chain of `| where ... | where ...` stages (KQL's `and` works too; either is
+correct — the plan picks one and is consistent). String literal values are escaped via this
+package's own `kqlStringLiteral` helper (same escaping approach as
+`pkg/provider/azure/query.go`'s, but re-implemented locally rather than imported, since
+`pkg/provider/azure` is not a dependency of this package by design).
+
+`TemporalExpression` values compile to KQL's native idioms rather than a literal transliteration:
+- `datetime("2026-01-01T00:00:00Z")` → `datetime(2026-01-01T00:00:00Z)`
+- `duration("PT24H")` combined via `-`/`+` with a `datetime` → `ago(24h)`-style relative idioms
+  where the left side of the comparison is "now" (the common case: "resources created in the last
+  24 hours"), falling back to explicit `datetime(...) - timespan(...)` arithmetic when the
+  expression isn't relative to now.
+
+`SubMatch` filters (nested pattern inside `WHERE`, e.g. `WHERE (v)-[:USES]->(:disk)`) reuse the
+same relationship-table + join machinery as a `MatchClause`'s own relationships — a `SubMatch` is
+structurally just a relationship pattern that constrains an existing MATCH variable rather than
+introducing new ones into `RETURN`.
+
+### RETURN compilation (`return.go`)
+
+- Plain `ReturnItem` (`JsonPath`, optional `Alias`) → `| project <alias-or-path> = <jsonpath>`.
+- `Aggregate == "COUNT"` → `| summarize <alias, default "count"> = count()`.
+- `Aggregate == "SUM"` → `| summarize <alias, default "sum"> = sum(<jsonpath>)`.
+- `OrderBy` → `| order by <field> asc|desc`.
+- `Skip` (non-nil) → `| serialize | extend rn = row_number() | where rn > <skip>`.
+- `Limit` (non-nil) → `| take <limit>` (appended after any `Skip` stage, matching Cypher's
+  documented "skip applies before limit" semantics).
+
+## Data Flow
+
+1. Caller (in sub-project 5) parses query text via `pkg/core`'s existing lexer/parser into
+   `*core.Expression` — unchanged, this sub-project touches no parsing code.
+2. Caller resolves scope (`pkg/config`'s `ResolveScope`, from sub-project 1) into a
+   `provider.Scope`.
+3. Caller calls `kql.Compile(ast, scope, provider)` — `provider` (the already-constructed
+   `provider.Provider`) satisfies `ResourceTypeResolver` with no wrapping needed.
+4. `Compile` walks the AST exactly as described in Components above, producing one
+   `provider.CompiledQuery`.
+5. Caller passes the result to `provider.(provider.NativeGraphQuerier).NativeQuery(ctx, compiled)`
+   (Azure provider, from sub-project 3) to get a `provider.QueryResult`.
+
+Steps 1, 2, and 5 above are all sub-project 5's responsibility, described here only for context —
+this sub-project delivers step 3/4 as a standalone, tested unit.
+
+## Error Handling
+
+| Condition | Behavior |
+|---|---|
+| `CREATE`/`SET`/`DELETE` clause present | Clear "CypherCloud is read-only" error, naming the clause type |
+| Anything other than exactly one `MatchClause` + one `ReturnClause` | Clear "unsupported query shape" error |
+| `ResolveResourceType` fails for a node's `Kind` | Propagated as-is (already has a clear message) |
+| Relationship pattern's node-kind pair has no table entry | Clear error naming both kinds and listing supported pairs |
+| Anything structurally unexpected in the AST (should be unreachable given the parser's grammar) | Clear internal error, never a silent wrong compile |
+
+## Testing
+
+**Unit tests (no network):** a fake `ResourceTypeResolver` (mirroring the pattern already used in
+`pkg/provider/azure`'s tests) drives exact-string assertions on the compiled KQL for: a single
+kinded `MATCH`, a kindless `MATCH`, each of the 6 relationship-table entries compiling to their
+expected join shape, an unmatched relationship-kind pair (error), every `WHERE` operator
+individually and combined, negation, a temporal expression, string-literal escaping (quotes and
+backslashes), plain projection, aliasing, `COUNT`/`SUM`, `ORDER BY`, `LIMIT`, `SKIP`+`LIMIT`
+together, and `CREATE`/`SET`/`DELETE` each producing the read-only error.
+
+**Manual validation against the real Azure subscription:** a plan step (not part of `go test`)
+takes 3-4 representative compiled queries — a simple kinded `MATCH`+`WHERE`+`RETURN`, one
+exercising a relationship join, one with `COUNT`/`SUM`, one with `SKIP`+`LIMIT` — and runs each
+through the already-built Azure provider's `NativeQuery` against the real subscription, confirming
+the generated KQL is not just plausible-looking but actually syntactically valid and executes
+successfully. This catches the class of bug unit tests structurally cannot: a KQL string that
+looks right but Azure's KQL parser rejects.
