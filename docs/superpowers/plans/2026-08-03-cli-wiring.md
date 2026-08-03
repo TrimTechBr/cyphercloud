@@ -1427,6 +1427,14 @@ to delete now regardless, since Go does not error on an unused *exported* symbol
 unused import or local variable, and this task already leaves `go build ./...` red until Task 7
 for unrelated reasons (the `newProvider` → `newExecutor` rename).
 
+**Also delete `pkg/core/graph.go` in this step** — its only content is
+`func (q *QueryExecutor) buildGraph(...)`, a method whose receiver type no longer exists once the
+above trim lands, with zero other callers anywhere in the repo (confirmed already dead in an
+earlier sub-project's audit). Unlike the unused-exported-symbol case above, this one is not
+optional: a method on a deleted type is a real compile error in `pkg/core` itself, not merely dead
+weight `cmd/cyphercloud`'s not-yet-migrated callers leave hanging — `pkg/core` must vet clean at
+the end of this task, and `graph.go` blocks that unless it's removed too.
+
 Replace `pkg/core/engine.go` in full:
 
 ```go
