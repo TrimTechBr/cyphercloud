@@ -23,10 +23,15 @@ dist/
 # IDE files
 .idea/
 
+# Graphify output
+graphify-out/
+
 __debug*
 y.output
 .DS_Store
 
 .coverage
 node_modules
-.claude
+.claude/
+.vscode/
+docs/
