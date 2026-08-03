@@ -126,14 +126,54 @@ func Compile(ast *core.Expression, scope provider.Scope, resolver ResourceTypeRe
 }
 ```
 
+### Variable binding convention
+
+KQL's `join` does not namespace columns by source the way a Cypher variable does — two joined
+`Resources` rows both have `id`, `name`, `properties`, etc., and naively projecting both sides
+produces silent collisions (KQL auto-suffixes the second occurrence, e.g. `name1`, which is not
+something `RETURN v.name, n.name` can address predictably). To keep every AST variable resolvable
+as a literal KQL property-access expression, each MATCH node compiles to a stage that packs its
+entire resource row into **one dynamic-typed column named after the Cypher variable**, via KQL's
+`pack_all()`:
+
+```kql
+Resources
+| where type =~ '<canonical-type>'
+| project <varName> = pack_all()
+```
+
+After this, `v.name`, `v.location`, `v.properties.osType` etc. — anywhere a `ReturnItem.JsonPath`
+or `KeyValuePair.Key` uses the AST variable name as its root — compile to that exact literal KQL
+expression, no name-mapping table needed. This is why `NodePattern.ResourceProperties.Name` (or
+the auto-generated `_anonN` for a truly anonymous node) must be threaded through as the pipeline's
+column name from the first stage onward, including through any relationship join.
+
+Join stages (see below) need their own scratch columns for the join key itself (e.g. the
+extracted NIC resource ID used to match a VM to its NIC) — these are named with a `__` prefix
+(e.g. `__joinKey`) and dropped via `project-away` immediately after the join, before any
+`WHERE`/`RETURN` stage runs, so they can never leak into a `RETURN *`-style projection or collide
+with a real property name. `pack_all()` must run on a stage where only real resource
+columns exist — before any scratch/join-key columns are added to that side of the pipeline — so
+the packed object never picks up join scaffolding.
+
 ### Node-kind compilation (`match.go`)
 
 Each `NodePattern.ResourceProperties`:
 - `Kind != ""` → resolve via `resolver.ResolveResourceType(ctx, kind)`, emit
-  `| where type =~ '<canonical-type>'` scoped to that variable's pipeline stage.
-- `Kind == ""` (kindless) → no `type` filter at all for that stage.
+  `| where type =~ '<canonical-type>'` scoped to that variable's pipeline stage, then
+  `| project <varName> = pack_all()` per the binding convention above.
+- `Kind == ""` (kindless) → no `type` filter, but the `project <varName> = pack_all()` stage still
+  runs — a kindless node is still a bound variable, just unconstrained by type.
 - Inline `{prop: val}` properties on a node pattern compile the same way a `WHERE` condition would
-  (see below) — Cypher allows both forms for the same thing.
+  (see below) — Cypher allows both forms for the same thing — appended as `| where <varName>.<key> == ...`
+  stages after the `pack_all()` projection, so they read the already-bound variable like any other filter.
+- **Scope constraint (a necessary consequence of the 6-entry pairwise relationship table, not a
+  new decision):** a `MatchClause` is only compilable if it has exactly one node with zero
+  relationships, or exactly two nodes with exactly one relationship between them. Zero nodes,
+  three or more nodes, or more than one relationship all produce the "unsupported query shape"
+  error from `Compile`'s dispatch step — there is no multi-hop chain support beyond what a single
+  relationship-table entry internally requires (the `aks→vnet` entry's two KQL joins are still one
+  AST `Relationship`, not two).
 
 ### Relationship table (`relationships.go`)
 
@@ -177,60 +217,76 @@ is not consulted at all — a pattern like `(v:vm)-[:CONTAINS]->(n:nic)` and
 one real Azure reference to join on. **No matching entry for a given kind pair is a compile
 error**, naming both kinds and listing the supported pairs.
 
-**Exact KQL produced by each entry** (`fromAlias`/`toAlias` are the compiler's internal pipeline
-variable names for the two joined stages, not user-facing):
+**Exact KQL produced by each entry**, following the variable-binding convention above:
+`fromVar`/`toVar` are the actual Cypher variable names from the query (e.g. `v`/`n` for
+`(v:vm)-[:X]->(n:nic)`), substituted in by `Compile` — the relationship table itself only knows
+canonical types, never variable names. Every join stage's scratch `__joinKey` column(s) are
+dropped with `project-away` immediately after the join, before control returns to WHERE/RETURN
+compilation, so only `fromVar` and `toVar` (each a `pack_all()`'d resource object) remain visible.
 
 vm→nic (`joinRule`, array):
 ```kql
 Resources
 | where type =~ 'Microsoft.Compute/virtualMachines'
-| mv-expand nicRef = properties.networkProfile.networkInterfaces
-| extend nicId = tostring(nicRef.id)
+| project <fromVar> = pack_all()
+| mv-expand nicRef = <fromVar>.properties.networkProfile.networkInterfaces
+| extend __joinKey = tostring(nicRef.id)
 | join kind=inner (
     Resources
     | where type =~ 'Microsoft.Network/networkInterfaces'
-    | extend nicId = id
-) on nicId
+    | project <toVar> = pack_all()
+    | extend __joinKey = tostring(<toVar>.id)
+) on __joinKey
+| project-away __joinKey, __joinKey1, nicRef
 ```
 
 vm→disk (`joinRule`, single value):
 ```kql
 Resources
 | where type =~ 'Microsoft.Compute/virtualMachines'
-| extend diskId = tostring(properties.storageProfile.osDisk.managedDisk.id)
+| project <fromVar> = pack_all()
+| extend __joinKey = tostring(<fromVar>.properties.storageProfile.osDisk.managedDisk.id)
 | join kind=inner (
     Resources
     | where type =~ 'Microsoft.Compute/disks'
-    | extend diskId = id
-) on diskId
+    | project <toVar> = pack_all()
+    | extend __joinKey = tostring(<toVar>.id)
+) on __joinKey
+| project-away __joinKey, __joinKey1
 ```
 
 nic→subnet (`joinRuleNested` — array of ipConfigurations, ref field nested one level deeper):
 ```kql
 Resources
 | where type =~ 'Microsoft.Network/networkInterfaces'
-| mv-expand ipConfig = properties.ipConfigurations
-| extend subnetId = tostring(ipConfig.properties.subnet.id)
-| where isnotempty(subnetId)
+| project <fromVar> = pack_all()
+| mv-expand ipConfig = <fromVar>.properties.ipConfigurations
+| extend __joinKey = tostring(ipConfig.properties.subnet.id)
+| where isnotempty(__joinKey)
 | join kind=inner (
     Resources
     | where type =~ 'Microsoft.Network/virtualNetworks/subnets'
-    | extend subnetId = id
-) on subnetId
+    | project <toVar> = pack_all()
+    | extend __joinKey = tostring(<toVar>.id)
+) on __joinKey
+| project-away __joinKey, __joinKey1, ipConfig
 ```
 
 nic→publicip (`joinRuleNested`, same shape — not every NIC has a public IP, hence `isnotempty`):
 ```kql
 Resources
 | where type =~ 'Microsoft.Network/networkInterfaces'
-| mv-expand ipConfig = properties.ipConfigurations
-| extend publicIpId = tostring(ipConfig.properties.publicIPAddress.id)
-| where isnotempty(publicIpId)
+| project <fromVar> = pack_all()
+| mv-expand ipConfig = <fromVar>.properties.ipConfigurations
+| extend __joinKey = tostring(ipConfig.properties.publicIPAddress.id)
+| where isnotempty(__joinKey)
 | join kind=inner (
     Resources
     | where type =~ 'Microsoft.Network/publicIPAddresses'
-    | extend publicIpId = id
-) on publicIpId
+    | project <toVar> = pack_all()
+    | extend __joinKey = tostring(<toVar>.id)
+) on __joinKey
+| project-away __joinKey, __joinKey1, ipConfig
 ```
 
 subnet→vnet (`subnetToVnetRule` — a subnet's own resource ID is
@@ -238,32 +294,48 @@ subnet→vnet (`subnetToVnetRule` — a subnet's own resource ID is
 ```kql
 Resources
 | where type =~ 'Microsoft.Network/virtualNetworks/subnets'
-| extend vnetId = substring(id, 0, indexof(id, "/subnets/"))
+| project <fromVar> = pack_all()
+| extend __joinKey = substring(tostring(<fromVar>.id), 0, indexof(tostring(<fromVar>.id), "/subnets/"))
 | join kind=inner (
     Resources
     | where type =~ 'Microsoft.Network/virtualNetworks'
-    | extend vnetId = id
-) on vnetId
+    | project <toVar> = pack_all()
+    | extend __joinKey = tostring(<toVar>.id)
+) on __joinKey
+| project-away __joinKey, __joinKey1
 ```
 
-aks→vnet (`aksToVnetRule` — two hops, reuses the subnet→vnet ID-derivation from above):
+aks→vnet (`aksToVnetRule` — two hops, reuses the subnet→vnet ID-derivation from above; the
+intermediate subnet is never bound to a Cypher variable, it only exists to carry the derived
+`__joinKey` from one join to the next):
 ```kql
 Resources
 | where type =~ 'Microsoft.ContainerService/managedClusters'
-| mv-expand pool = properties.agentPoolProfiles
-| extend subnetId = tostring(pool.vnetSubnetID)
-| where isnotempty(subnetId)
+| project <fromVar> = pack_all()
+| mv-expand pool = <fromVar>.properties.agentPoolProfiles
+| extend __subnetKey = tostring(pool.vnetSubnetID)
+| where isnotempty(__subnetKey)
 | join kind=inner (
     Resources
     | where type =~ 'Microsoft.Network/virtualNetworks/subnets'
-    | extend subnetId = id, vnetId = substring(id, 0, indexof(id, "/subnets/"))
-) on subnetId
+    | extend __subnetKey = id, __joinKey = substring(id, 0, indexof(id, "/subnets/"))
+    | project __subnetKey, __joinKey
+) on __subnetKey
 | join kind=inner (
     Resources
     | where type =~ 'Microsoft.Network/virtualNetworks'
-    | extend vnetId = id
-) on vnetId
+    | project <toVar> = pack_all()
+    | extend __joinKey = tostring(<toVar>.id)
+) on __joinKey
+| project-away __subnetKey, __subnetKey1, __joinKey, __joinKey1, pool
 ```
+
+These templates are the compiler's starting point, not a claim that every KQL detail (exact
+column-collision suffixing behavior, `join` output shape) has been hand-verified against a live
+Resource Graph endpoint — that verification is exactly what this plan's mandatory manual
+validation step (see Testing) is for. If live testing during implementation finds a template
+needs adjustment, fix it there; this document establishes the mechanism (pack_all() binding,
+prefixed scratch join keys, cleanup before WHERE/RETURN), not a guarantee of zero syntax drift.
 
 ### WHERE compilation (`where.go`)
 
