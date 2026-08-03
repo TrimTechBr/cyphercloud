@@ -1,0 +1,160 @@
+package kql
+
+import (
+	"context"
+	"fmt"
+)
+
+// relationshipRule compiles the join for one canonical-type pair. Compile takes
+// the actual Cypher variable names from the query being compiled (the table
+// itself only ever deals in canonical types, never variable names) and returns
+// the full join pipeline, with fromVar as the side the rule's own FromType
+// filters and toVar as the ToType side.
+type relationshipRule struct {
+	FromType string
+	ToType   string
+	Compile  func(fromVar, toVar string) string
+}
+
+// joinRule builds a rule for the common shape: filter FromType, derive a join
+// key from refPath (mv-expanding first if it's an array of {id: ...} objects),
+// join against a filtered ToType.
+func joinRule(fromType, toType, refPath string, isArray bool) relationshipRule {
+	return relationshipRule{
+		FromType: fromType,
+		ToType:   toType,
+		Compile: func(fromVar, toVar string) string {
+			var fromStage string
+			if isArray {
+				fromStage = fmt.Sprintf(
+					"Resources | where type =~ %s | project %s = pack_all() | mv-expand ref = %s.%s | extend __fromKey = tostring(ref.id)",
+					kqlStringLiteral(fromType), fromVar, fromVar, refPath,
+				)
+			} else {
+				fromStage = fmt.Sprintf(
+					"Resources | where type =~ %s | project %s = pack_all() | extend __fromKey = tostring(%s.%s.id)",
+					kqlStringLiteral(fromType), fromVar, fromVar, refPath,
+				)
+			}
+			toStage := fmt.Sprintf(
+				"Resources | where type =~ %s | project %s = pack_all() | extend __toKey = tostring(%s.id)",
+				kqlStringLiteral(toType), toVar, toVar,
+			)
+			cleanup := "__fromKey, __toKey"
+			if isArray {
+				cleanup += ", ref"
+			}
+			return fmt.Sprintf("%s | join kind=inner (%s) on $left.__fromKey == $right.__toKey | project-away %s",
+				fromStage, toStage, cleanup)
+		},
+	}
+}
+
+// joinRuleNested builds a rule where the array element's id is nested one
+// level deeper than the element itself (e.g. ipConfig.properties.subnet.id,
+// not ipConfig.id) — arrayPath is the array field, nestedIdPath is the path
+// from each array element to the id.
+func joinRuleNested(fromType, toType, arrayPath, nestedIdPath string) relationshipRule {
+	return relationshipRule{
+		FromType: fromType,
+		ToType:   toType,
+		Compile: func(fromVar, toVar string) string {
+			fromStage := fmt.Sprintf(
+				"Resources | where type =~ %s | project %s = pack_all() | mv-expand item = %s.%s | extend __fromKey = tostring(item.%s) | where isnotempty(__fromKey)",
+				kqlStringLiteral(fromType), fromVar, fromVar, arrayPath, nestedIdPath,
+			)
+			toStage := fmt.Sprintf(
+				"Resources | where type =~ %s | project %s = pack_all() | extend __toKey = tostring(%s.id)",
+				kqlStringLiteral(toType), toVar, toVar,
+			)
+			return fmt.Sprintf("%s | join kind=inner (%s) on $left.__fromKey == $right.__toKey | project-away __fromKey, __toKey, item",
+				fromStage, toStage)
+		},
+	}
+}
+
+var subnetToVnetRule = relationshipRule{
+	FromType: "Microsoft.Network/virtualNetworks/subnets",
+	ToType:   "Microsoft.Network/virtualNetworks",
+	Compile: func(fromVar, toVar string) string {
+		fromStage := fmt.Sprintf(
+			`Resources | where type =~ %s | project %s = pack_all() | extend __fromKey = substring(tostring(%s.id), 0, indexof(tostring(%s.id), "/subnets/"))`,
+			kqlStringLiteral("Microsoft.Network/virtualNetworks/subnets"), fromVar, fromVar, fromVar,
+		)
+		toStage := fmt.Sprintf(
+			"Resources | where type =~ %s | project %s = pack_all() | extend __toKey = tostring(%s.id)",
+			kqlStringLiteral("Microsoft.Network/virtualNetworks"), toVar, toVar,
+		)
+		return fmt.Sprintf("%s | join kind=inner (%s) on $left.__fromKey == $right.__toKey | project-away __fromKey, __toKey",
+			fromStage, toStage)
+	},
+}
+
+var aksToVnetRule = relationshipRule{
+	FromType: "Microsoft.ContainerService/managedClusters",
+	ToType:   "Microsoft.Network/virtualNetworks",
+	Compile: func(fromVar, toVar string) string {
+		fromStage := fmt.Sprintf(
+			"Resources | where type =~ %s | project %s = pack_all() | mv-expand pool = %s.properties.agentPoolProfiles | extend __aksSubnetKey = tostring(pool.vnetSubnetID) | where isnotempty(__aksSubnetKey)",
+			kqlStringLiteral("Microsoft.ContainerService/managedClusters"), fromVar, fromVar,
+		)
+		subnetStage := `Resources | where type =~ 'Microsoft.Network/virtualNetworks/subnets' | extend __subnetKey2 = id, __subnetVnetKey = substring(id, 0, indexof(id, "/subnets/")) | project __subnetKey2, __subnetVnetKey`
+		toStage := fmt.Sprintf(
+			"Resources | where type =~ %s | project %s = pack_all() | extend __toKey = tostring(%s.id)",
+			kqlStringLiteral("Microsoft.Network/virtualNetworks"), toVar, toVar,
+		)
+		return fmt.Sprintf(
+			"%s | join kind=inner (%s) on $left.__aksSubnetKey == $right.__subnetKey2 | join kind=inner (%s) on $left.__subnetVnetKey == $right.__toKey | project-away __aksSubnetKey, __subnetKey2, __subnetVnetKey, __toKey, pool",
+			fromStage, subnetStage, toStage,
+		)
+	},
+}
+
+var relationshipTable = []relationshipRule{
+	joinRule("Microsoft.Compute/virtualMachines", "Microsoft.Network/networkInterfaces",
+		"properties.networkProfile.networkInterfaces", true),
+	joinRule("Microsoft.Compute/virtualMachines", "Microsoft.Compute/disks",
+		"properties.storageProfile.osDisk.managedDisk", false),
+	joinRuleNested("Microsoft.Network/networkInterfaces", "Microsoft.Network/virtualNetworks/subnets",
+		"properties.ipConfigurations", "properties.subnet.id"),
+	joinRuleNested("Microsoft.Network/networkInterfaces", "Microsoft.Network/publicIPAddresses",
+		"properties.ipConfigurations", "properties.publicIPAddress.id"),
+	subnetToVnetRule,
+	aksToVnetRule,
+}
+
+// findRelationshipRule looks up a rule by an unordered pair of canonical types.
+// aIsFrom reports whether typeA matches the rule's own FromType (true) or ToType
+// (false) — the caller uses this to know which variable to pass as fromVar.
+func findRelationshipRule(typeA, typeB string) (rule relationshipRule, aIsFrom bool, ok bool) {
+	for _, r := range relationshipTable {
+		if r.FromType == typeA && r.ToType == typeB {
+			return r, true, true
+		}
+		if r.FromType == typeB && r.ToType == typeA {
+			return r, false, true
+		}
+	}
+	return relationshipRule{}, false, false
+}
+
+// compileRelationship resolves both node kinds and compiles the join between
+// them, in whichever direction the matching table entry expects.
+func compileRelationship(ctx context.Context, leftVar, leftKind, rightVar, rightKind string, resolver ResourceTypeResolver) (string, error) {
+	leftType, err := resolver.ResolveResourceType(ctx, leftKind)
+	if err != nil {
+		return "", fmt.Errorf("resolving resource kind %q: %w", leftKind, err)
+	}
+	rightType, err := resolver.ResolveResourceType(ctx, rightKind)
+	if err != nil {
+		return "", fmt.Errorf("resolving resource kind %q: %w", rightKind, err)
+	}
+	rule, leftIsFrom, ok := findRelationshipRule(leftType, rightType)
+	if !ok {
+		return "", fmt.Errorf("no known relationship between %q and %q — supported pairs: vm<->nic, vm<->disk, nic<->subnet, nic<->publicip, subnet<->vnet, aks<->vnet", leftKind, rightKind)
+	}
+	if leftIsFrom {
+		return rule.Compile(leftVar, rightVar), nil
+	}
+	return rule.Compile(rightVar, leftVar), nil
+}

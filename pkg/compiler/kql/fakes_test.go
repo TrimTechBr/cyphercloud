@@ -21,3 +21,5 @@ func (f *fakeResolver) ResolveResourceType(ctx context.Context, kind string) (st
 	}
 	return t, nil
 }
+
+var errFakeResolve = fmt.Errorf("fakeResolver: forced error")
