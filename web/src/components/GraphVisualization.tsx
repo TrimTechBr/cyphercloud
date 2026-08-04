@@ -53,8 +53,7 @@ const GraphVisualization = forwardRef<{ resetGraph: () => void }, GraphVisualiza
     try {
       const parsedData = JSON.parse(data);
       const nodes = parsedData.Nodes.map((node: any) => ({
-        id: `${node.Kind}/${node.Name}`,
-        dataRefId: node.Id,
+        id: node.Id,
         kind: node.Kind,
         name: node.Name,
       }));
@@ -71,17 +70,22 @@ const GraphVisualization = forwardRef<{ resetGraph: () => void }, GraphVisualiza
         node.links = [];
       });
 
+      const nodesById = new Map(nodes.map((node: any) => [node.id, node]));
+
       //@ts-ignore
       links.forEach(link => {
-        //@ts-ignore
-        const sourceNode = nodes.find(node => `${node.kind}/${node.name}` === link.source);
-        //@ts-ignore
-        const targetNode = nodes.find(node => `${node.kind}/${node.name}` === link.target);
+        const sourceNode = nodesById.get(link.source);
+        const targetNode = nodesById.get(link.target);
 
+        //@ts-ignore
         if (sourceNode && targetNode) {
+          //@ts-ignore
           sourceNode.neighbors.push(targetNode);
+          //@ts-ignore
           targetNode.neighbors.push(sourceNode);
+          //@ts-ignore
           sourceNode.links.push(link);
+          //@ts-ignore
           targetNode.links.push(link);
         }
       });
