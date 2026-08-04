@@ -1,12 +1,13 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { expect, test, describe, vi, beforeEach } from 'vitest';
-import { executeQuery } from '../api/queryApi';
+import { executeQuery, fetchResourceProperties } from '../api/queryApi';
 import App from '../App';
 
 // Mock the entire queryApi module
 vi.mock('../api/queryApi', () => ({
   executeQuery: vi.fn(),
+  fetchResourceProperties: vi.fn(),
 }));
 
 // Mock child components
@@ -34,7 +35,17 @@ vi.mock('../components/GraphVisualization', () => {
       React.useImperativeHandle(ref, () => ({
         resetGraph: vi.fn(),
       }));
-      return <div data-testid="mock-graph-visualization">Mock GraphVisualization</div>;
+      return (
+        <div data-testid="mock-graph-visualization">
+          Mock GraphVisualization
+          <button
+            data-testid="mock-node-click"
+            onClick={() => props.onNodeClick?.({ kind: 'Pod', id: '/subscriptions/1/resourceGroups/rg/pods/mypod', name: 'mypod' })}
+          >
+            Mock Node Click
+          </button>
+        </div>
+      );
     }),
   };
 });
@@ -131,5 +142,34 @@ describe('App Component', () => {
     }, { timeout: 3000 });
 
     console.log('Test: Filter managed fields test completed');
+  });
+
+  test('clicking a node fetches and displays resource properties', async () => {
+    (fetchResourceProperties as jest.Mock).mockResolvedValue(
+      JSON.stringify({ name: 'mypod', kind: 'Pod' })
+    );
+
+    render(<App />);
+
+    const nodeClickButton = screen.getByTestId('mock-node-click');
+    await act(async () => {
+      fireEvent.click(nodeClickButton);
+    });
+
+    await waitFor(() => {
+      expect(fetchResourceProperties).toHaveBeenCalledWith(
+        'Pod',
+        '/subscriptions/1/resourceGroups/rg/pods/mypod'
+      );
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('← Back to query results')).toBeDefined();
+    });
+
+    await waitFor(() => {
+      const resultsDisplay = screen.getByTestId('results-display');
+      expect(resultsDisplay.textContent).toContain('"name":"mypod"');
+    });
   });
 });

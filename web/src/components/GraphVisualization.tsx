@@ -23,9 +23,10 @@ interface GraphData {
 interface GraphVisualizationProps {
   data: string | null;
   onNodeHover: (highlightedNodes: Set<any>) => void;
+  onNodeClick?: (node: { kind: string; id: string; name: string } | null) => void;
 }
 
-const GraphVisualization = forwardRef<{ resetGraph: () => void }, GraphVisualizationProps>(({ data, onNodeHover }, ref) => {
+const GraphVisualization = forwardRef<{ resetGraph: () => void }, GraphVisualizationProps>(({ data, onNodeHover, onNodeClick }, ref) => {
   const fgRef = useRef<any>();
   const containerRef = useRef<HTMLDivElement>(null);
   const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
@@ -165,6 +166,7 @@ const GraphVisualization = forwardRef<{ resetGraph: () => void }, GraphVisualiza
       setHighlightLinks(new Set(node.links || []));
       setIsHighlightLocked(true);
       onNodeHover(newHighlightNodes);
+      onNodeClick?.({ kind: node.kind, id: node.id, name: node.name });
 
       // Zoom in on the clicked node
       const distance = 40;
@@ -177,8 +179,9 @@ const GraphVisualization = forwardRef<{ resetGraph: () => void }, GraphVisualiza
       setHighlightLinks(new Set());
       setIsHighlightLocked(false);
       onNodeHover(new Set());
+      onNodeClick?.(null);
     }
-  }, [onNodeHover, fgRef]);
+  }, [onNodeHover, onNodeClick, fgRef]);
 
   const handleCanvasClick = useCallback(() => {
     if (isHighlightLocked) {
@@ -186,12 +189,13 @@ const GraphVisualization = forwardRef<{ resetGraph: () => void }, GraphVisualiza
       setHighlightLinks(new Set());
       setIsHighlightLocked(false);
       onNodeHover(new Set());
+      onNodeClick?.(null);
 
       // Reset zoom and center
       fgRef.current.centerAt();
       fgRef.current.zoom(1, 1000);
     }
-  }, [isHighlightLocked, onNodeHover, fgRef]);
+  }, [isHighlightLocked, onNodeHover, onNodeClick, fgRef]);
 
   const nodeCanvasObject = useCallback((node: any, ctx: CanvasRenderingContext2D, globalScale: number) => {
     ctx.save();  // Save the current canvas state
