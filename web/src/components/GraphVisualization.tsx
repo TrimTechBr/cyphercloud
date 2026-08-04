@@ -392,7 +392,7 @@ const GraphVisualization = forwardRef<{ resetGraph: () => void }, GraphVisualiza
           linkWidth={(link: Link) => highlightLinks.has(link) ? 5 : 1}
           linkDirectionalParticles={4}
           linkDirectionalParticleWidth={(link: Link) => highlightLinks.has(link) ? 4 : 0}
-          nodeCanvasObjectMode={() => 'after'}
+          nodeCanvasObjectMode={() => 'replace'}
           nodeCanvasObject={nodeCanvasObject}
           onNodeHover={handleNodeHover}
           onLinkHover={handleLinkHover}
@@ -400,7 +400,6 @@ const GraphVisualization = forwardRef<{ resetGraph: () => void }, GraphVisualiza
           onBackgroundClick={handleCanvasClick}
           linkCanvasObject={linkCanvasObject}
           linkCanvasObjectMode={() => 'after'}
-          nodeAutoColorBy="kind"
           height={dimensions.height}
           width={dimensions.width}
           linkColor={theme === 'dark' ? "#ffffff" : "#000000"}

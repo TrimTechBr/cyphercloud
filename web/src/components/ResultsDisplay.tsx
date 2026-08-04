@@ -210,16 +210,12 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, error, message,
           className="results-search-input"
         />
       </div>
-      <div className="left-panel-before"></div>
       <div className="results-content">
         <SyntaxHighlighter language={format} style={theme} customStyle={{fontSize: '14px'}} height={'100%'}>
           {displayedResult}
         </SyntaxHighlighter>
       </div>
-      <div className="bottom-controls">
-        <div className="left-panel-after"></div>
-      </div>
-      
+
       {/* Floating notification with key to force re-render */}
       {showNotification && (
         <div className="info-notification" key={`notification-${notificationIdRef.current}`}>
