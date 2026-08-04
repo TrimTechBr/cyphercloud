@@ -1,5 +1,6 @@
 .results-display {
-  height: 100%;
+  flex: 1;
+  min-height: 0;
   overflow: hidden;
   background-color: #1a1a1a;
   font-family: 'Consolas', 'Monaco', monospace;

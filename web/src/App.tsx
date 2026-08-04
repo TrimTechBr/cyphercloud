@@ -20,6 +20,47 @@ interface AggregateResult {
   [key: string]: any;
 }
 
+// Drag-to-resize for one axis. Returns the dragged size in pixels (null until the user has
+// actually dragged at least once, so callers can fall back to their CSS default until then)
+// and the mousedown handler to put on the resizer bar. containerRef, when given, makes drag
+// position relative to that element's own top/left instead of the viewport's -- needed for the
+// query-input/graph-panel split, which doesn't start at the window's edge.
+function useDragResize(axis: 'x' | 'y', containerRef?: React.RefObject<HTMLElement | null>) {
+  const [size, setSize] = useState<number | null>(null);
+  const dragging = useRef(false);
+
+  const onMouseDown = useCallback((e: React.MouseEvent) => {
+    dragging.current = true;
+    e.preventDefault();
+  }, []);
+
+  useEffect(() => {
+    const onMouseMove = (e: MouseEvent) => {
+      if (!dragging.current) return;
+      const origin = containerRef?.current
+        ? (axis === 'x' ? containerRef.current.getBoundingClientRect().left : containerRef.current.getBoundingClientRect().top)
+        : 0;
+      const pos = (axis === 'x' ? e.clientX : e.clientY) - origin;
+      setSize(pos);
+      // GraphVisualization sizes its canvas from its container's clientWidth/clientHeight on
+      // window 'resize' -- dragging a panel boundary doesn't fire that natively, so nudge it
+      // ourselves each frame the drag moves so the graph visibly keeps pace with the drag.
+      window.dispatchEvent(new Event('resize'));
+    };
+    const onMouseUp = () => {
+      dragging.current = false;
+    };
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+    };
+  }, [axis, containerRef]);
+
+  return [size, onMouseDown] as const;
+}
+
 function App() {
   const [originalQueryResult, setOriginalQueryResult] = useState<QueryResponse | null>(null);
   const [filteredResult, setFilteredResult] = useState<string | null>(null);
@@ -41,6 +82,10 @@ function App() {
     loading: boolean;
     error: string | null;
   } | null>(null);
+
+  const rightPanelRef = useRef<HTMLDivElement>(null);
+  const [leftPanelWidth, onLeftResizerMouseDown] = useDragResize('x');
+  const [queryInputHeight, onRowResizerMouseDown] = useDragResize('y', rightPanelRef);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -191,7 +236,10 @@ function App() {
   const hasResults = originalQueryResult && originalQueryResult.result && Object.keys(JSON.parse(originalQueryResult.result)).length > 0;
 
   return (
-    <div className={`App ${!isPanelOpen ? 'left-sidebar-closed' : ''} ${isHistoryModalOpen ? 'history-modal-open' : ''}`}>
+    <div
+      className={`App ${!isPanelOpen ? 'left-sidebar-closed' : ''} ${isHistoryModalOpen ? 'history-modal-open' : ''}`}
+      style={isPanelOpen && leftPanelWidth != null ? { gridTemplateColumns: `minmax(200px, ${leftPanelWidth}px) 6px minmax(300px, 1fr)` } : undefined}
+    >
       {!isPanelOpen && (
         <button className="toggle-button" onClick={() => {
           setIsPanelOpen(!isPanelOpen);
@@ -281,7 +329,17 @@ function App() {
           </>
         )}
       </div>
-      <div className="right-panel">
+      {isPanelOpen && (
+        <div
+          className="panel-resizer panel-resizer-vertical"
+          onMouseDown={onLeftResizerMouseDown}
+        />
+      )}
+      <div
+        className="right-panel"
+        ref={rightPanelRef}
+        style={isPanelOpen && queryInputHeight != null ? { gridTemplateRows: `minmax(120px, ${queryInputHeight}px) 6px minmax(200px, 1fr)` } : undefined}
+      >
         <button className="toggle-button right-toggle" onClick={() => {
             setIsPanelOpen(!isPanelOpen);
             setTimeout(() => {
@@ -300,6 +358,12 @@ function App() {
             isPanelOpen={isPanelOpen}
           />
         </div>
+        {isPanelOpen && (
+          <div
+            className="panel-resizer panel-resizer-horizontal"
+            onMouseDown={onRowResizerMouseDown}
+          />
+        )}
         <div className="graph-panel">
           <GraphVisualization
             ref={graphRef}

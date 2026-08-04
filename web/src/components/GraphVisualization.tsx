@@ -302,35 +302,25 @@ const GraphVisualization = forwardRef<{ resetGraph: () => void }, GraphVisualiza
       ctx.shadowBlur = 0;
     }
 
-    // Draw node label
-    const label = node.kind.replace(/[^A-Z]/g, '');
-    ctx.font = '5px Sans-Serif';
+    // Draw the node's name, always visible, below the node -- no kind/type, no
+    // above-node abbreviation. Font size is scaled inversely with zoom so it stays a
+    // constant on-screen size regardless of how far in/out the graph is zoomed.
+    const nameFontSize = 10 / globalScale;
+    ctx.font = `${nameFontSize}px Sans-Serif`;
+    const textWidth = ctx.measureText(node.name).width;
+    const padding = 4 / globalScale;
+    const boxWidth = textWidth + padding * 2;
+    const boxHeight = nameFontSize + padding * 2;
+
+    const labelX = node.x;
+    const labelY = node.y + NODE_R + boxHeight / 2 + 2 / globalScale;
+
+    ctx.fillStyle = labelBackgroundColor;
+    ctx.fillRect(labelX - boxWidth / 2, labelY - boxHeight / 2, boxWidth, boxHeight);
+    ctx.fillStyle = textColor;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = textColor;
-    ctx.fillText(label, node.x, node.y);
-
-    // Draw full label if highlighted
-    if (highlightNodes.has(node)) {
-      const fullLabel = `(${node.kind}) ${node.name}`;
-      const largerFontSize = 14 / globalScale;
-      ctx.font = `${largerFontSize}px Sans-Serif`;
-      const textWidth = ctx.measureText(fullLabel).width;
-      const padding = 6 / globalScale;
-      const boxWidth = textWidth + padding * 2;
-      const boxHeight = largerFontSize + padding * 2;
-      
-      const labelX = node.x;
-      const labelY = node.y + NODE_R + boxHeight / 2 + 3 / globalScale + 1.5;
-
-      ctx.fillStyle = labelBackgroundColor;
-      ctx.fillRect(labelX - boxWidth / 2, labelY - boxHeight / 2, boxWidth, boxHeight);
-      ctx.fillStyle = textColor;
-      ctx.fillText(fullLabel, labelX, labelY);
-      ctx.globalAlpha = 1;
-    } else {
-        ctx.globalAlpha = isDarkTheme ? 0.05 : 0.1;
-    }
+    ctx.fillText(node.name, labelX, labelY);
 
     ctx.restore();  // Restore the canvas state
     

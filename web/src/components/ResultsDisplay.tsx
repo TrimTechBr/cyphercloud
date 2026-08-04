@@ -197,7 +197,7 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, error, message,
   const theme = darkTheme ? qtcreatorDark : gradientDark;
 
   if (error) return <div className="results-display error results-empty">{error}</div>;
-  if (!result) return <div className="results-display results-empty">No results yet</div>;
+  if (!result) return <div className="results-display results-empty">{message || "No results yet"}</div>;
 
   return (
     <div className="results-display">

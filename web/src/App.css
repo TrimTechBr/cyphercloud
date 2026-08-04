@@ -8,11 +8,29 @@ html, body, #root, .App {
 
 .App {
   display: grid;
-  grid-template-columns: 1fr 2fr;
+  grid-template-columns: 1fr 6px 2fr;
 }
 
 .App.left-sidebar-closed {
-  grid-template-columns: 0 2fr !important;
+  grid-template-columns: 0 0 2fr !important;
+}
+
+.panel-resizer {
+  background: rgba(255, 255, 255, 0.05);
+  transition: background 0.15s ease;
+  z-index: 5;
+}
+
+.panel-resizer:hover {
+  background: linear-gradient(135deg, #ff5757, #8c52ff);
+}
+
+.panel-resizer-vertical {
+  cursor: col-resize;
+}
+
+.panel-resizer-horizontal {
+  cursor: row-resize;
 }
 
 .left-panel {
@@ -20,6 +38,8 @@ html, body, #root, .App {
   overflow-y: hidden;
   position: relative;
   border-right: 1px solid rgba(255, 255, 255, 0.05);
+  display: flex;
+  flex-direction: column;
 }
 
 .filter-checkbox-container {
@@ -38,7 +58,7 @@ html, body, #root, .App {
 
 .right-panel {
   display: grid;
-  grid-template-rows: 1fr 2fr;
+  grid-template-rows: 1fr 6px 2fr;
   overflow: hidden;
   box-shadow: -5px 0 15px rgba(0, 0, 0, 0.3);
   position: relative;
@@ -288,6 +308,7 @@ html, body, #root, .App {
 
 .back-to-results-button {
   display: block;
+  flex-shrink: 0;
   margin: 3.5rem 1rem 0.5rem;
   padding: 0.5rem 0.75rem;
   background: linear-gradient(135deg, #ff5757, #8c52ff);
