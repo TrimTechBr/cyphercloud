@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -14,8 +15,8 @@ import (
 	"os/signal"
 	"syscall"
 
-	colorjson "github.com/TylerBrock/colorjson"
 	"github.com/TrimTechBr/cyphercloud/pkg/core"
+	colorjson "github.com/TylerBrock/colorjson"
 	cobra "github.com/spf13/cobra"
 	"github.com/wader/readline"
 	"gopkg.in/yaml.v3"
@@ -24,51 +25,34 @@ import (
 //go:embed default_macros.txt
 var defaultMacros string
 var executeStatementFunc = executeStatement
-var ctx string
 
 var ShellCmd = &cobra.Command{
 	Use:   "shell",
 	Short: "Launch an interactive shell",
-	Long:  `Start an interactive shell for executing Cypher-inspired queries against Kubernetes.`,
+	Long:  `Start an interactive shell for executing Cypher-inspired queries against Azure.`,
 	PreRunE: func(cmd *cobra.Command, args []string) error {
 		// Validate format flag
 		f := cmd.Flag("format").Value.String()
 		if f != "yaml" && f != "json" {
 			return fmt.Errorf("invalid value for --format: must be 'json' or 'yaml'")
 		}
-		// Get the name of the current Kubernetes context
-		contextName, namespace, err := getCurrentContext()
-		if err != nil {
-			return fmt.Errorf("error getting current context: %v", err)
-		}
-		ctx = contextName
-
-		if namespace != "" && namespace != "default" {
-			core.Namespace = namespace
-		}
-
 		return nil
 	},
 	Run: func(cmd *cobra.Command, args []string) {
 		showSplash()
 
-		// Create provider with context config
-		provider, err := newProvider()
+		exec, err := newExecutorFunc(cmd)
 		if err != nil {
-			fmt.Printf("Error creating provider: %v\n", err)
+			fmt.Printf("Error creating executor: %v\n", err)
 			return
 		}
-
-		executor = core.GetQueryExecutorInstance(provider)
-		if executor == nil {
-			return
-		}
+		shellExecutor = exec
 
 		initAndRunShell(cmd, args)
 	},
 }
 
-var executor *core.QueryExecutor
+var shellExecutor queryExecutor
 var execTime time.Duration
 
 // noopCompleter is a placeholder readline.AutoCompleter. The real
@@ -104,45 +88,14 @@ func toggleVimMode(rl *readline.Instance) bool {
 }
 
 func shellPrompt() string {
-	ns := core.Namespace
-	color := getPromptColor(ns)
-	if ns == "" {
-		ns = "ALL NAMESPACES"
-	}
-
-	prompt := fmt.Sprintf("(%s) %s »", ctx, ns)
-	return wrapInColor(prompt, color) + " "
+	prompt := "cyphercloud »"
+	return wrapInColor(prompt, 32) + " "
 }
 
 func multiLinePrompt() string {
 	shellPromptLength := len(regexp.MustCompile(`\033\[[0-9;]*m`).ReplaceAllString(shellPrompt(), ""))
 	prompt := fmt.Sprintf("%s»", strings.Repeat(" ", shellPromptLength-3))
-	return wrapInColor(prompt, getPromptColor(core.Namespace)) + " "
-}
-
-func getPromptColor(ns string) int {
-	if ns == "" {
-		return 31
-	}
-	return 32
-}
-
-func SetQueryExecutor(exec *core.QueryExecutor) {
-	executor = exec
-}
-
-var getCurrentContextFunc = getCurrentContextFromConfig
-
-func getCurrentContext() (string, string, error) {
-	return getCurrentContextFunc()
-}
-
-// getCurrentContextFromConfig previously read the current context/namespace
-// from kubeconfig. With the Kubernetes-specific provider removed, there is no
-// kubeconfig to read; return empty values instead of erroring so the shell
-// still starts and renders its prompt (context/namespace just show as empty).
-func getCurrentContextFromConfig() (string, string, error) {
-	return "", "", nil
+	return wrapInColor(prompt, 32) + " "
 }
 
 type syntaxHighlighter struct {
@@ -354,33 +307,7 @@ type Listener interface {
 }
 
 func initAndRunShell(_ *cobra.Command, _ []string) {
-	// Create the provider
-	p, err := newProvider()
-	if err != nil {
-		fmt.Println("Error creating provider:", err)
-		os.Exit(1)
-	}
-
-	// Initialize the executor instance with the provider
-	executor = core.GetQueryExecutorInstance(p)
-	if executor == nil {
-		fmt.Println("Error initializing query executor")
-		os.Exit(1)
-	}
-
-	// Get current context
-	currentContext, _, err := getCurrentContext()
-	if err != nil {
-		fmt.Println("Error getting current context:", err)
-		os.Exit(1)
-	}
-	ctx = currentContext
-
-	// Initialize shell environment
-	if core.AllNamespaces {
-		core.Namespace = ""
-		core.AllNamespaces = false
-	}
+	// shellExecutor is already set by ShellCmd.Run before this is called.
 
 	// Load default macros
 	macroManager = NewMacroManager()
@@ -543,20 +470,7 @@ func initAndRunShell(_ *cobra.Command, _ []string) {
 			break
 		}
 
-		if input == "\\n" {
-			fmt.Println("Namespace cannot be empty. Usage: \\n <namespace>|all")
-			continue
-		}
-
-		if strings.HasPrefix(input, "\\n ") {
-			input = strings.TrimPrefix(input, "\\n ")
-			if strings.ToLower(input) == "all" {
-				core.Namespace = ""
-			} else {
-				core.Namespace = strings.ToLower(input)
-			}
-			rl.SetPrompt(shellPrompt())
-		} else if input == "\\d" {
+		if input == "\\d" {
 			// Toggle debug mode
 			if core.LogLevel == "debug" {
 				core.LogLevel = "info"
@@ -734,12 +648,6 @@ func processQuery(query string) (string, core.Graph, error) {
 		buildDataAndGraph(resultMap, &result, &graph)
 	}
 
-	// Sanitize the graph
-	graph, err = sanitizeGraph(graph, result)
-	if err != nil {
-		return "", core.Graph{}, fmt.Errorf("error sanitizing graph: %w", err)
-	}
-
 	execTime = time.Since(startTime)
 	return result, graph, err
 }
@@ -803,7 +711,7 @@ func executeStatement(query string) (string, error) {
 		return "", fmt.Errorf("error parsing query >> %s", err)
 	}
 
-	results, err := executor.Execute(ast, core.Namespace)
+	results, err := shellExecutor.Execute(context.Background(), ast)
 	if err != nil {
 		return "", fmt.Errorf("error executing query >> %s", err)
 	}
@@ -913,7 +821,7 @@ func wrapInColor(input string, color int) string {
 // with the Kubernetes-specific Tier 1 execution engine (ownerReferences/label
 // based matching). No generic equivalent exists yet, so both stub out with a
 // clear error rather than being removed outright — same pattern as
-// newProvider().
+// newExecutor().
 func listRelationshipRules() (string, error) {
 	return "", fmt.Errorf("relationship rules are not available — no provider configured yet")
 }
@@ -966,8 +874,6 @@ func printHelp() {
 %s
 %s
 %s
-%s
-%s
 
 %s
 %s
@@ -986,8 +892,6 @@ func printHelp() {
 		formatCmd("\\h, \\help", "Show this help"),
 		formatCmd("\\q, \\quit, \\exit", "Exit the shell"),
 		formatCmd("\\c, \\clear", "Clear the screen"),
-		formatCmd("\\n, \\namespace <name>", "Switch to namespace"),
-		formatCmd("\\A, \\all-namespaces", "Query all namespaces"),
 		formatCmd("\\lm, \\list-macros", "List available macros"),
 		formatCmd("\\t, \\time", "Toggle query execution time display"),
 		formatCmd("\\g, \\graph", "Toggle graph output"),
