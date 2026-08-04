@@ -25,13 +25,13 @@ interface GraphVisualizationProps {
   data: string | null;
   onNodeHover: (highlightedNodes: Set<any>) => void;
   onNodeClick?: (node: { kind: string; id: string; name: string } | null) => void;
+  theme: 'dark' | 'light';
 }
 
-const GraphVisualization = forwardRef<{ resetGraph: () => void }, GraphVisualizationProps>(({ data, onNodeHover, onNodeClick }, ref) => {
+const GraphVisualization = forwardRef<{ resetGraph: () => void }, GraphVisualizationProps>(({ data, onNodeHover, onNodeClick, theme }, ref) => {
   const fgRef = useRef<any>();
   const containerRef = useRef<HTMLDivElement>(null);
   const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
-  const [theme, setTheme] = useState<'dark' | 'light'>('light');
 
   const updateDimensions = useCallback(() => {
     if (containerRef.current) {
@@ -364,15 +364,8 @@ const GraphVisualization = forwardRef<{ resetGraph: () => void }, GraphVisualiza
     resetGraph
   }));
 
-  const toggleTheme = () => {
-    setTheme(prevTheme => (prevTheme === 'dark' ? 'light' : 'dark'));
-  };
-
   return (
     <div ref={containerRef} className={`graph-visualization-container ${theme}-theme`}>
-      <button onClick={toggleTheme} className="theme-toggle-button" title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}>
-        {theme === 'dark' ? '☀️' : '🌙'}
-      </button>
       <div className="graph-visualization" data-testid="graph-container">
         <ForceGraph2D
           ref={fgRef}

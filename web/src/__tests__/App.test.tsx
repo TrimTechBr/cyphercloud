@@ -154,7 +154,7 @@ describe('App Component', () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByText('← Back to query results')).toBeDefined();
+      expect(screen.getByText('Back to query results')).toBeDefined();
     });
 
     await waitFor(() => {

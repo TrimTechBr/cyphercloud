@@ -1,24 +1,9 @@
 import React from 'react';
 import { render, fireEvent, screen } from '@testing-library/react';
-import { expect, test, describe, vi, beforeEach } from 'vitest';
+import { expect, test, describe, vi } from 'vitest';
 import QueryInput from '../QueryInput';
 
-// Mock fetch globally
-const mockFetch = vi.fn();
-globalThis.fetch = mockFetch as unknown as typeof fetch;
-
 describe('QueryInput Component', () => {
-  beforeEach(() => {
-    // Reset all mocks before each test
-    vi.clearAllMocks();
-
-    // Setup default mock for the dry-run config API
-    mockFetch.mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({ dryRun: false })
-    });
-  });
-
   test('submits query when button is clicked', () => {
     const mockOnSubmit = vi.fn();
     render(
@@ -29,6 +14,7 @@ describe('QueryInput Component', () => {
         isHistoryModalOpen={false}
         setIsHistoryModalOpen={() => {}}
         isPanelOpen={true}
+        theme="dark"
       />
     );
 
@@ -50,6 +36,7 @@ describe('QueryInput Component', () => {
         isHistoryModalOpen={false}
         setIsHistoryModalOpen={() => {}}
         isPanelOpen={true}
+        theme="dark"
       />
     );
 
