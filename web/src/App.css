@@ -52,7 +52,12 @@ html, body, #root, .App {
 
 .theme-toggle-button {
   position: absolute;
-  top: 1rem;
+  /* Bottom-right, not top-right: the query editor's own History button
+     sits top-right at the same inset, and both are absolutely positioned
+     against different ancestors (.App vs .query-editor) that happen to
+     share the same right edge in the open-sidebar layout -- top-right
+     for both collided. */
+  bottom: 1rem;
   right: 1rem;
   width: 2.5rem;
   height: 2.5rem;
