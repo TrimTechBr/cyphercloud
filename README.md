@@ -1,187 +1,136 @@
-[![Go Report Card](https://goreportcard.com/badge/github.com/avitaltamir/cyphernetes)](https://goreportcard.com/report/github.com/avitaltamir/cyphernetes)
-[![Go Reference](https://pkg.go.dev/badge/github.com/avitaltamir/cyphernetes.svg)](https://pkg.go.dev/github.com/avitaltamir/cyphernetes)
-[![License](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
-[![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/cyphernetes-operator)](https://artifacthub.io/packages/search?repo=cyphernetes-operator)
-<br /><br /><br /><br />
-![logo_sticker_style_small](https://github.com/user-attachments/assets/3c04d2b0-b2de-4997-bb93-dd9295e4de1d)
-<br /><br /><br /><br />
-<img width="1440" alt="Cyphernetes Web UI" src="https://github.com/user-attachments/assets/ccbfc41f-ba52-4a65-8f88-f8991c74b90c" />
-<br /><br /><br /><br />
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 
-Cyphernetes turns this: 😣
+# CypherCloud
+
+CypherCloud turns this: 😣
 ```bash
-# Delete all pods that are not running
-
-kubectl get pods --all-namespaces --field-selector 'status.phase!=Running' \
--o 'custom-columns=NAMESPACE:.metadata.namespace,NAME:.metadata.name' \
---no-headers | xargs -L1 -I {} bash -c 'set -- {}; kubectl delete pod $2 -n $1'
+az graph query -q "Resources | where type =~ 'Microsoft.Compute/virtualMachines' | project name, resourceGroup, location"
 ```
 
-Into this: 🤩 
-```graphql
-// Do the same thing!
-
-MATCH (p:Pod)
-WHERE p.status.phase != "Running"
-DELETE p;
+Into this: 🤩
+```cypher
+MATCH (v:vm) RETURN v.name, v.resourceGroup, v.location;
 ```
 
-📚 **Documentation**
+CypherCloud is a **Cypher-inspired query language for Azure**. It compiles a small,
+graph-shaped query language into [Azure Resource Graph](https://learn.microsoft.com/azure/governance/resource-graph/overview)
+KQL, so you can ask for resources *and the relationships between them* — a VM's NIC,
+a NIC's subnet, a resource group's contents — without hand-writing joins.
 
-For comprehensive documentation, visit our official documentation site at [https://cyphernet.es/docs](https://cyphernet.es).
+CypherCloud is **read-only by design**. There is no CREATE, SET, or DELETE — it only
+queries the resources you already have.
 
 ## How?
 
-Cyphernetes is a [Cypher](https://neo4j.com/developer/cypher/)-inspired query language for Kubernetes.
-A mixture of ASCII-art, SQL and JSONPath, it lets the user express Kubernetes graph operations in a fun and creative way.
-Cyphernetes works out-of-the-box with your CRDs, supports multi-cluster queries, and more.
+```cypher
+// Every VM in a resource group, with its attached NIC
+MATCH (rg:resourcegroup {name: "prod-eastus"})-[:CONTAINS]->(v:vm)-[:CONTAINS]->(n:nic)
+RETURN v.name, n.properties.ipConfigurations;
 
-There are multiple ways to run Cyphernetes queries:
-1. Using the web client by running `cyphernetes web` from your terminal, then visiting `http://localhost:8080`
-2. Using the interactive shell by running `cyphernetes shell` in your terminal
-3. Running a single query from the command line by running `cyphernetes query "your query"` - great for scripting and CI/CD pipelines
-4. Using the `kubectl cypher` plugin (install using Krew or download from latest release)
-5. Creating a [Cyphernetes DynamicOperator](https://github.com/avitaltamir/cyphernetes/blob/main/operator/test/e2e/samples/dynamicoperator-ingressactivator.yaml) using the cyphernetes-operator to define powerful Kubernetes workflows on-the-fly
-6. Using the Cyphernetes API in your own Go programs.
+// Filter by an Azure tag whose key isn't a plain identifier
+MATCH (v:vm) WHERE v.tags["Centro de Custo"] = "20010" RETURN v.name;
 
-### Examples
-```graphql
-// Get the desired and running replicas for all deployments
-MATCH (d:Deployment)
-RETURN d.spec.replicas AS desiredReplicas, 
-       d.status.availableReplicas AS runningReplicas;
-
-{
-  "d": [
-    {
-      "desiredReplicas": 2,
-      "name": "coredns",
-      "runningReplicas": 2
-    }
-  ]
-}
-
-Query executed in 9.081292ms
+// Walk the management group hierarchy down to a subscription
+MATCH (mg:managementgroup {name: "platform"})-[:CONTAINS]->(s:subscription)
+RETURN s.displayName;
 ```
 
-Cyphernetes' superpower is understanding the relationships between Kubernetes resource kinds.
-This feature is expressed using the arrows (`->`) you see in the example queries.
-Relationships let us express connected operations in a natural way, and without having to worry about the underlying Kubernetes API:
+Resource kinds can be written as their full ARM type (`Microsoft.Compute/virtualMachines`)
+or as a short alias — `vm`, `nic`, `nsg`, `kv`, `aks`, `sql`, and hundreds more, following
+[Microsoft's Cloud Adoption Framework abbreviation list](https://learn.microsoft.com/azure/cloud-adoption-framework/ready/azure-best-practices/resource-abbreviations)
+(see `pkg/provider/azure/resourcetypes.go` for the full table). `resourcegroup`,
+`subscription`, and `managementgroup` are first-class graph nodes too, each with a
+`CONTAINS` relationship to what sits below it.
 
-```graphql
-// This is similar to `kubectl expose`
-MATCH (d:Deployment {name: "nginx"})
-CREATE (d)->(s:Service);
+There are three ways to run a query:
 
-Created services/nginx
+1. **Web UI** — `cyphercloud web`, then visit `http://localhost:8080`. Type a query,
+   see the results and an interactive graph of what came back.
+2. **Interactive shell** — `cyphercloud shell`, a REPL with history and syntax highlighting.
+3. **Single query from the command line** — `cyphercloud query "MATCH (v:vm) RETURN v.name"`,
+   for scripting and CI/CD.
 
-Query executed in 30.692208ms
-```
-
-## Get Cyphernetes
-
-Using Homebrew:
+## Get CypherCloud
 
 ```bash
-brew install cyphernetes
+go install github.com/TrimTechBr/cyphercloud/cmd/cyphercloud@latest
 ```
 
-Using go:
+Or build from source — see [Development](#development) below.
+
+## Getting started
+
+CypherCloud authenticates using the standard Azure SDK credential chain
+([`DefaultAzureCredential`](https://learn.microsoft.com/azure/developer/go/azure-sdk-authentication)) —
+the simplest path is to already be logged in with the Azure CLI:
 
 ```bash
-go install github.com/avitaltamir/cyphernetes/cmd/cyphernetes@latest
+az login
 ```
 
-Alternatively, grab a binary from the [Releases page](https://github.com/AvitalTamir/cyphernetes/releases).
+Tell CypherCloud which cloud to use (only `azure` exists today, but the provider
+interface is cloud-agnostic):
+
+```bash
+cyphercloud config set-cloud azure
+```
+
+This writes `~/.cyphercloud/config`. `--cloud`/`--profile` flags on any command
+override the config file for that one invocation, and `CYPHERCLOUD_CLOUD`/
+`CYPHERCLOUD_PROFILE` environment variables override the config file too. By default
+a profile's queries run against every subscription the active credential can see;
+`cyphercloud config set-profile <name>` and a profile's `subscription_filter` narrow
+that down.
+
+Then run a query:
+
+```bash
+cyphercloud query "MATCH (v:vm) RETURN v.name, v.location"
+```
 
 ## Development
 
-The Cyphernetes monorepo is a multi-package project that includes the core Cyphernetes Go package, a CLI, a web client, and an operator.
-
 ```
 .
-├── cmd # The CLI (this is where the cyphernetes binary lives)
-│   └── cyphernetes
-│       └── ...
-├── docs # The cyphernet.es website
-│   └── ...
-├── operator # The operator
-│   └── ...
-├── pkg
-│   └── core # The core Cyphernetes package (parser and engine behind the language features)
-│   └── provider # An interface for different backend implementations
-│       └── apiserver # A client for the Kubernetes API server
-├── web # The web client
-│   └── src
-│       └── ...
+├── cmd/cyphercloud      # CLI entrypoint + embedded web client (go:embed web/*)
+├── pkg/core             # Lexer/parser for the Cypher-inspired query language
+├── pkg/compiler/kql     # AST -> KQL compiler (relationships, WHERE, RETURN, aggregates)
+├── pkg/provider         # Provider interface; pkg/provider/azure is the only
+│   └── azure               implementation today (auth, resource-type aliases, KQL execution)
+├── pkg/executor          # Orchestrates parse -> compile -> execute -> reshape into a graph
+├── pkg/config            # Profile/cloud config file (~/.cyphercloud/config)
+├── web                   # React + TypeScript frontend for `cyphercloud web`
+└── scripts               # Platform build scripts the Makefile dispatches to
 ```
 
 ### Prerequisites
 
-* Go (Latest)
-* Make (for running make commands)
-* NodeJS (Latest, for building the web client)
-* pnpm (9+, for building the web client)
+* Go 1.25+
+* Make
+* Node.js (latest LTS) and pnpm 9+, for the web client
 
-### Getting Started
-
-To get started with development:
-
-Clone the repository:
+### Building
 
 ```bash
-git clone https://github.com/avitaltamir/cyphernetes.git
-```
-
-Navigate to the project directory:
-
-```bash
-cd cyphernetes
-```
-
-### Building the Core Project
-
-Running `make` will build the operator manifests and web client static assets, then build the binary and run the tests.
-
-```bash
-make
-```
-
-### Building the Web Client
-
-```bash
-make web-build
-```
-
-### Building the Operator
-
-```bash
-make operator-build
+make            # web-build, then build the Go binary, then run the test suite
+make build      # just the Go binary (dist/cyphercloud[.exe])
+make web-build  # just the frontend (embedded into the Go binary on the next `make build`)
+make web-test   # frontend test suite
+make test       # Go test suite
+make help       # every available target
 ```
 
 ### Contributing
 
-Contributions are welcome! Please feel free to submit pull requests, open issues, and provide feedback.
+Contributions are welcome — issues, pull requests, and feedback all help.
 
 ## License
 
-Cyphernetes is open-sourced under the Apache 2.0 license. See the [LICENSE](LICENSE) file for details.
+CypherCloud is open-sourced under the [Apache 2.0 license](LICENSE).
 
 ## Acknowledgments
 
-* Thanks to [Neo4j](https://neo4j.com/) for the inspiration behind the query language.
-* Thanks to [ggerganov](https://github.com/ggerganov) for the [dot-to-ascii](https://github.com/ggerganov/dot-to-ascii) project - it's the webserver that serves the ASCII art on [https://ascii.cyphernet.es](https://ascii.cyphernet.es) in case you want to host your own.
-* Thanks to [shlomif](https://github.com/shlomif) for the [graph-easy](https://github.com/shlomif/graph-easy) project - it's the package that actually converts the dot graphs into ASCII art used by dot-to-ascii.
-* Thanks [anthonybrice](https://github.com/anthonybrice) and [chenrui333](https://github.com/chenrui333) for getting us into Homebrew.
-
-## Authors
-
-* _Initial work_ - [Avital Tamir](https://github.com/avitaltamir)
-* _Project maintainer_ - [Naor Peled](https://github.com/naorpeled)
-* _Enhancements, Bug fixes and Improvements:_
-  * [James Kim](https://github.com/jameskim0987)
-  * [Vinicius Artur](https://github.com/viniciusartur)
-  * [Noé Tarbouriech](https://github.com/noetarbouriech)
-  * [Michael Darin](https://github.com/mdarin)
-  * [Anand Francis Joseph](https://github.com/anandf)
-
+CypherCloud's query language is a fork of [Cyphernetes](https://github.com/AvitalTamir/cyphernetes)
+by Avital Tamir, reworked from a Kubernetes query tool into a read-only Azure Resource
+Graph query tool. Thanks to [Neo4j](https://neo4j.com/) for the inspiration behind the
+original Cypher query language.
