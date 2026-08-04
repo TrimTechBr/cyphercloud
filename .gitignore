@@ -34,4 +34,6 @@ y.output
 node_modules
 .claude/
 .vscode/
-docs/
+docs/*
+!docs/superpowers/
+AzureIcons/
