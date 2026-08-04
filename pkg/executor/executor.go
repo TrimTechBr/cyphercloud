@@ -2,6 +2,7 @@ package executor
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"github.com/TrimTechBr/cyphercloud/pkg/compiler/kql"
@@ -49,4 +50,46 @@ func (e *Executor) Execute(ctx context.Context, ast *core.Expression) (core.Quer
 	}
 
 	return buildQueryResult(result, shape), nil
+}
+
+// GetResourceProperties fetches one resource's full properties by kind and full Azure resource
+// ID, for the web UI's node-click detail view. Unlike Execute, this bypasses the Cypher/AST
+// compilation path entirely -- it's a single-resource lookup, not a graph query -- but reuses
+// the same scope-resolution and NativeQuery execution.
+func (e *Executor) GetResourceProperties(ctx context.Context, kind, id string) (json.RawMessage, error) {
+	querier, ok := e.provider.(provider.NativeGraphQuerier)
+	if !ok {
+		return nil, fmt.Errorf("provider does not support query execution")
+	}
+
+	canonicalType, err := e.provider.ResolveResourceType(ctx, kind)
+	if err != nil {
+		return nil, fmt.Errorf("resolving resource kind %q: %w", kind, err)
+	}
+
+	discovered, err := e.provider.ListScopes(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("listing accessible scopes: %w", err)
+	}
+	scope, err := config.ResolveScope(discovered, e.profileConfig, nil)
+	if err != nil {
+		return nil, fmt.Errorf("resolving scope: %w", err)
+	}
+
+	raw := fmt.Sprintf("%s | where type =~ %s | where id =~ %s | project properties = pack_all()",
+		kql.TableFor(canonicalType), kql.StringLiteral(canonicalType), kql.StringLiteral(id))
+
+	result, err := querier.NativeQuery(ctx, provider.CompiledQuery{Raw: raw, Scope: scope})
+	if err != nil {
+		return nil, fmt.Errorf("executing query: %w", err)
+	}
+	if len(result.Rows) == 0 {
+		return nil, fmt.Errorf("resource %q not found", id)
+	}
+
+	props, ok := result.Rows[0]["properties"]
+	if !ok {
+		return nil, fmt.Errorf("unexpected result shape: missing properties column")
+	}
+	return json.Marshal(props)
 }
