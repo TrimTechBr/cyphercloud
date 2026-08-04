@@ -15,7 +15,7 @@ var Version = "dev"
 
 func getVersionInfo() string {
 	return fmt.Sprintf(
-		"Cyphernetes %s\n"+
+		"CypherCloud %s\n"+
 			"License: Apache 2.0\n"+
 			"Source: https://github.com/TrimTechBr/cyphercloud\n",
 		Version,

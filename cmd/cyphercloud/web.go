@@ -22,8 +22,8 @@ var webFS embed.FS
 
 var WebCmd = &cobra.Command{
 	Use:   "web",
-	Short: "Start the Cyphernetes web interface",
-	Long: `Start the Cyphernetes web interface.
+	Short: "Start the CypherCloud web interface",
+	Long: `Start the CypherCloud web interface.
 
 If the specified port is in use, it will attempt to find the next available port.`,
 	Run: runWeb,

@@ -7,7 +7,6 @@ interface Node {
   id: string;
   kind: string;
   name: string;
-  namespace: string;
 }
 
 interface Link {
@@ -169,9 +168,6 @@ const GraphVisualization = forwardRef<{ resetGraph: () => void }, GraphVisualiza
       onNodeClick?.({ kind: node.kind, id: node.id, name: node.name });
 
       // Zoom in on the clicked node
-      const distance = 40;
-      const distRatio = 1 + distance/Math.hypot(node.x, node.y, node.z);
-
       fgRef.current.centerAt(node.x, node.y, 1000);
       fgRef.current.zoom(5, 1000);
     } else {
