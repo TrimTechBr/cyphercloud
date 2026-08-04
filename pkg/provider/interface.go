@@ -46,10 +46,16 @@ type NativeGraphQuerier interface {
 }
 
 // CompiledQuery is a query compiled from the AST into a cloud-native query language, along
-// with the scope it should run against.
+// with the scope it should run against. Skip and Limit carry pagination controls that some
+// cloud query languages cannot express in the query text itself (e.g. Azure Resource Graph's
+// KQL dialect has no in-query SKIP at all — it's an API-level control, and gets silently
+// ignored whenever the query text itself contains a take/limit operator) — they must be
+// passed through the provider's own API-level paging options instead.
 type CompiledQuery struct {
 	Raw   string
 	Scope Scope
+	Skip  *int
+	Limit *int
 }
 
 // QueryResult is the generic tabular result of a NativeQuery call.

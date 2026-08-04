@@ -2,51 +2,11 @@ package main
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/TrimTechBr/cyphercloud/pkg/core"
 )
-
-func TestSanitizeGraph(t *testing.T) {
-	testCases := []struct {
-		name     string
-		input    core.Graph
-		result   string
-		expected core.Graph
-	}{
-		{
-			name: "Filter out nodes and edges",
-			input: core.Graph{
-				Nodes: []core.Node{
-					{Id: "Pod", Kind: "Pod", Name: "pod1"},
-					{Id: "Service", Kind: "Service", Name: "svc1"},
-				},
-				Edges: []core.Edge{
-					{From: "Pod", To: "Service", Type: "EXPOSE"},
-				},
-			},
-			result: `{"Pod":[{"name":"pod1"}]}`,
-			expected: core.Graph{
-				Nodes: []core.Node{
-					{Id: "Pod", Kind: "Pod", Name: "pod1"},
-				},
-				Edges: []core.Edge(nil),
-			},
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			result, err := sanitizeGraph(tc.input, tc.result)
-			if err != nil {
-				t.Fatalf("Unexpected error: %v", err)
-			}
-			if !reflect.DeepEqual(result, tc.expected) {
-				t.Errorf("\nExpected: %#v\n     Got: %#v", tc.expected, result)
-			}
-		})
-	}
-}
 
 func TestMergeGraphs(t *testing.T) {
 	graph1 := core.Graph{
@@ -92,37 +52,35 @@ func TestDrawGraph(t *testing.T) {
 	// Note: We're not checking the actual ASCII output here as it depends on an external service
 }
 
-func TestGetKindFromNodeId(t *testing.T) {
-	testCases := []struct {
-		nodeId   string
-		expected string
-	}{
-		{"Pod/pod1", "Pod"},
-		{"Service/svc1", "Service"},
+func TestBuildDotGraph_EdgeLabelsUseNodeKindAndNameLookedUpByID(t *testing.T) {
+	// Node IDs shaped like real Azure resource IDs (F1b regression): the old code parsed
+	// edge.From/To by splitting on "/" and taking parts[0]/parts[1], which for a real resource
+	// ID (leading "/") yielded kind="" name="subscriptions" instead of the real Kind/Name.
+	vmID := "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/rg-etl/providers/Microsoft.Compute/virtualMachines/vm1"
+	nicID := "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/rg-etl/providers/Microsoft.Network/networkInterfaces/vm1-nic"
+
+	graph := core.Graph{
+		Nodes: []core.Node{
+			{Id: vmID, Kind: "Microsoft.Compute/virtualMachines", Name: "vm1"},
+			{Id: nicID, Kind: "Microsoft.Network/networkInterfaces", Name: "vm1-nic"},
+		},
+		Edges: []core.Edge{
+			{From: vmID, To: nicID, Type: "CONTAINS"},
+		},
 	}
 
-	for _, tc := range testCases {
-		result := getKindFromNodeId(tc.nodeId)
-		if result != tc.expected {
-			t.Errorf("For nodeId %s, expected %s, but got %s", tc.nodeId, tc.expected, result)
-		}
-	}
-}
+	dot := buildDotGraph(graph)
 
-func TestGetNameFromNodeId(t *testing.T) {
-	testCases := []struct {
-		nodeId   string
-		expected string
-	}{
-		{"Pod/pod1", "pod1"},
-		{"Service/svc1", "svc1"},
+	wantEdge := `"*Microsoft.Compute/virtualMachines* vm1" -> "*Microsoft.Network/networkInterfaces* vm1-nic" [label=":CONTAINS"];`
+	if !strings.Contains(dot, wantEdge) {
+		t.Errorf("buildDotGraph output missing correct edge line.\nwant substring: %s\ngot:\n%s", wantEdge, dot)
 	}
 
-	for _, tc := range testCases {
-		result := getNameFromNodeId(tc.nodeId)
-		if result != tc.expected {
-			t.Errorf("For nodeId %s, expected %s, but got %s", tc.nodeId, tc.expected, result)
-		}
+	// The bug this guards against: parsing the ID string instead of looking up Kind/Name
+	// produced kind="" name="subscriptions" for every edge endpoint -- rendered as "** subscriptions"
+	// (one literal "*" from the "*%s*" format, one from the empty Kind substituted into it).
+	if strings.Contains(dot, `"** subscriptions"`) {
+		t.Errorf("buildDotGraph output contains the pre-fix garbage label (kind=\"\" name=\"subscriptions\"):\n%s", dot)
 	}
 }
 

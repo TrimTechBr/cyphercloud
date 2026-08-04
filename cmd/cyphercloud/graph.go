@@ -1,75 +1,14 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 
-	"slices"
-
 	"github.com/TrimTechBr/cyphercloud/pkg/core"
 )
-
-func stripAnsiEscapes(s string) string {
-	// This regex matches ANSI escape sequences
-	r := regexp.MustCompile(`\x1b\[[0-9;]*[a-zA-Z]`)
-	return r.ReplaceAllString(s, "")
-}
-
-func sanitizeGraph(g core.Graph, result string) (core.Graph, error) {
-	// create a unique map of nodes
-	nodeMap := make(map[string]core.Node)
-	for _, node := range g.Nodes {
-		nodeId := fmt.Sprintf("%s/%s", node.Kind, node.Name)
-		nodeMap[nodeId] = node
-	}
-	g.Nodes = make([]core.Node, 0, len(nodeMap))
-	for _, node := range nodeMap {
-		g.Nodes = append(g.Nodes, node)
-	}
-
-	// Strip ANSI escape sequences before unmarshalling
-	cleanResult := stripAnsiEscapes(result)
-
-	// unmarshal the result into a map[string]interface{}
-	var resultMap map[string]interface{}
-	err := json.Unmarshal([]byte(cleanResult), &resultMap)
-	if err != nil {
-		return g, fmt.Errorf("error unmarshalling result: %w", err)
-	}
-
-	// now let's filter out nodes that have no data (in g.Data)
-	var filteredNodes []core.Node
-	for _, node := range g.Nodes {
-		if resultMap[node.Id] != nil {
-			for _, resultMapNode := range resultMap[node.Id].([]interface{}) {
-				if resultMapNode.(map[string]interface{})["name"] == node.Name {
-					filteredNodes = append(filteredNodes, node)
-				}
-			}
-		}
-	}
-	g.Nodes = filteredNodes
-
-	filteredNodeIds := []string{}
-	for _, node := range filteredNodes {
-		nodeId := fmt.Sprintf("%s/%s", node.Kind, node.Name)
-		filteredNodeIds = append(filteredNodeIds, nodeId)
-	}
-	// now let's filter out edges that point to nodes that don't exist
-	var filteredEdges []core.Edge
-	for _, edge := range g.Edges {
-		if slices.Contains(filteredNodeIds, edge.From) && slices.Contains(filteredNodeIds, edge.To) {
-			filteredEdges = append(filteredEdges, edge)
-		}
-	}
-	g.Edges = filteredEdges
-	return g, nil
-}
 
 func mergeGraphs(graph core.Graph, newGraph core.Graph) core.Graph {
 	// merge the nodes
@@ -80,19 +19,34 @@ func mergeGraphs(graph core.Graph, newGraph core.Graph) core.Graph {
 }
 
 func drawGraph(graph core.Graph) (string, error) {
+	ascii, err := dotToAscii(buildDotGraph(graph), true)
+	if err != nil {
+		return "", fmt.Errorf("error converting graph to ASCII: %w", err)
+	}
+
+	return "\n" + ascii, nil
+}
+
+// buildDotGraph renders graph as a Graphviz DOT string, labeling each node/edge with its
+// Kind/Name (looked up from graph.Nodes by ID -- edge.From/To carry full resource IDs, not
+// Kind/Name themselves, so the lookup matters).
+func buildDotGraph(graph core.Graph) string {
 	var graphString strings.Builder
 	graphString.WriteString("graph {\n")
 	if graphLayoutLR {
 		graphString.WriteString("\trankdir = LR;\n\n")
 	}
 
+	nodesByID := make(map[string]core.Node, len(graph.Nodes))
+	for _, node := range graph.Nodes {
+		nodesByID[node.Id] = node
+	}
+
 	for _, edge := range graph.Edges {
+		from := nodesByID[edge.From]
+		to := nodesByID[edge.To]
 		graphString.WriteString(fmt.Sprintf("\"*%s* %s\" -> \"*%s* %s\" [label=\":%s\"];\n",
-			getKindFromNodeId(edge.From),
-			getNameFromNodeId(edge.From),
-			getKindFromNodeId(edge.To),
-			getNameFromNodeId(edge.To),
-			edge.Type))
+			from.Kind, from.Name, to.Kind, to.Name, edge.Type))
 	}
 
 	// iterate over graph.Nodes and find nodes which are not in the graphString
@@ -103,23 +57,7 @@ func drawGraph(graph core.Graph) (string, error) {
 	}
 
 	graphString.WriteString("}")
-
-	ascii, err := dotToAscii(graphString.String(), true)
-	if err != nil {
-		return "", fmt.Errorf("error converting graph to ASCII: %w", err)
-	}
-
-	return "\n" + ascii, nil
-}
-
-func getKindFromNodeId(nodeId string) string {
-	parts := strings.Split(nodeId, "/")
-	return parts[0]
-}
-
-func getNameFromNodeId(nodeId string) string {
-	parts := strings.Split(nodeId, "/")
-	return parts[1]
+	return graphString.String()
 }
 
 func dotToAscii(dot string, fancy bool) (string, error) {

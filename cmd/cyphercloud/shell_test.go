@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	_ "embed"
-	"fmt"
 	"io"
 	"regexp"
 	"strings"
@@ -14,88 +13,23 @@ import (
 )
 
 func TestShellPrompt(t *testing.T) {
-	// Save the original namespace and restore it after the test
-	originalNamespace := core.Namespace
-	defer func() { core.Namespace = originalNamespace }()
-
-	tests := []struct {
-		name      string
-		namespace string
-		want      string
-	}{
-		{"Default namespace", "default", "\\033\\[32m\\(.*\\) default »\\033\\[0m "},
-		{"Custom namespace", "custom-ns", "\\033\\[32m\\(.*\\) custom-ns »\\033\\[0m "},
-		{"All namespaces", "", "\\033\\[31m\\(.*\\) ALL NAMESPACES »\\033\\[0m "},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			core.Namespace = tt.namespace
-			got := shellPrompt()
-			if !regexp.MustCompile(tt.want).MatchString(got) {
-				t.Errorf("shellPrompt() = %v, does not match regex %v", got, tt.want)
-			}
-		})
+	got := shellPrompt()
+	want := "\\033\\[32mcyphercloud »\\033\\[0m "
+	if !regexp.MustCompile(want).MatchString(got) {
+		t.Errorf("shellPrompt() = %v, does not match regex %v", got, want)
 	}
 }
 
 func TestShellPromptNoColor(t *testing.T) {
-	// Save the original namespace and noColor options and restore it after the test
-	originalNamespace := core.Namespace
+	// Save the original noColor option and restore it after the test
 	originalNoColor := core.NoColor
-	defer func() {
-		core.Namespace = originalNamespace
-		core.NoColor = originalNoColor
-	}()
+	defer func() { core.NoColor = originalNoColor }()
 
-	tests := []struct {
-		name      string
-		namespace string
-		want      string
-	}{
-		{"Default namespace", "default", "\\(.*\\) default » "},
-		{"Custom namespace", "custom-ns", "\\(.*\\) custom-ns »"},
-		{"All namespaces", "", "\\(.*\\) ALL NAMESPACES » "},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			core.NoColor = true
-			core.Namespace = tt.namespace
-			got := shellPrompt()
-			if !regexp.MustCompile(tt.want).MatchString(got) {
-				t.Errorf("shellPrompt() = %v, does not match regex %v", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestGetCurrentContext(t *testing.T) {
-	originalFunc := getCurrentContextFunc
-	defer func() { getCurrentContextFunc = originalFunc }()
-
-	getCurrentContextFunc = func() (string, string, error) {
-		return "test-context", "test-namespace", nil
-	}
-
-	context, namespace, err := getCurrentContext()
-	if err != nil {
-		t.Errorf("Unexpected error: %v", err)
-	}
-	if context != "test-context" {
-		t.Errorf("Expected context 'test-context', got '%s'", context)
-	}
-	if namespace != "test-namespace" {
-		t.Errorf("Expected namespace 'test-namespace', got '%s'", namespace)
-	}
-
-	getCurrentContextFunc = func() (string, string, error) {
-		return "", "", fmt.Errorf("test error")
-	}
-
-	_, _, err = getCurrentContext()
-	if err == nil {
-		t.Error("Expected error, got nil")
+	core.NoColor = true
+	got := shellPrompt()
+	want := "cyphercloud » "
+	if !regexp.MustCompile(want).MatchString(got) {
+		t.Errorf("shellPrompt() = %v, does not match regex %v", got, want)
 	}
 }
 
@@ -413,18 +347,5 @@ func Test_listRelationshipRules(t *testing.T) {
 func Test_describeRelationshipRule(t *testing.T) {
 	if _, err := describeRelationshipRule("anything"); err == nil {
 		t.Error("describeRelationshipRule() expected an error (no provider configured), got nil")
-	}
-}
-
-// getCurrentContextFromConfig no longer reads kubeconfig (the Kubernetes
-// provider is gone) — it's a stub that always returns empty values so the
-// shell still starts and renders its prompt.
-func TestGetCurrentContextFromConfigStub(t *testing.T) {
-	gotContext, gotNs, err := getCurrentContextFromConfig()
-	if err != nil {
-		t.Fatalf("getCurrentContextFromConfig() returned error: %v", err)
-	}
-	if gotContext != "" || gotNs != "" {
-		t.Errorf("getCurrentContextFromConfig() = (%q, %q), want (\"\", \"\")", gotContext, gotNs)
 	}
 }
