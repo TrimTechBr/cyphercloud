@@ -7,7 +7,7 @@ import { splitQueries } from './utils/queries';
 import './App.css';
 
 interface AccumulatedResult {
-  [key: string]: any[];
+  [key: string]: any;
 }
 
 interface QueryStatus {
@@ -80,11 +80,11 @@ function App() {
       const queries = splitQueries(selectedText || query);
 
       const results: QueryResponse[] = [];
-      const uniqueResults = new Set<string>();
+      const combinedData: AccumulatedResult = {};
       let newAggregateResults: AggregateResult = {};
 
-      for (const singleQuery of queries) {
-        const result = await executeQuery(singleQuery);
+      for (let queryIndex = 0; queryIndex < queries.length; queryIndex++) {
+        const result = await executeQuery(queries[queryIndex]);
         if (result && result.result) {
           results.push(result);
 
@@ -96,10 +96,13 @@ function App() {
               } else {
                 console.warn(`Unexpected aggregate value type: ${typeof value}`);
               }
-            } else if (Array.isArray(value)) {
-              for (const item of value) {
-                uniqueResults.add(JSON.stringify({ [key]: item }));
-              }
+            } else {
+              // Each query's Data is keyed row_0, row_1, ... (pkg/executor's row-based shape,
+              // not the old Kubernetes Kind-keyed-array shape). Prefix with the query's index
+              // when merging multiple semicolon-separated statements so keys from different
+              // queries never collide.
+              const mergedKey = queries.length > 1 ? `q${queryIndex}_${key}` : key;
+              combinedData[mergedKey] = value;
             }
           }
         }
@@ -111,13 +114,7 @@ function App() {
       const mergedResult: QueryResponse = {
         result: JSON.stringify(
           {
-            ...Array.from(uniqueResults).reduce((acc: AccumulatedResult, curr) => {
-              const parsed = JSON.parse(curr);
-              const key = Object.keys(parsed)[0];
-              if (!acc[key]) acc[key] = [];
-              acc[key].push(parsed[key]);
-              return acc;
-            }, {}),
+            ...combinedData,
             ...(Object.keys(newAggregateResults).length > 0 ? { aggregate: newAggregateResults } : {})
           },
           null,

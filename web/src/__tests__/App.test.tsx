@@ -68,8 +68,10 @@ describe('App Component', () => {
 
   test('submits query and updates results', async () => {
     console.log('Test: Starting submit query test');
+    // pkg/executor's real Data shape: keyed row_0, row_1, ... (not the old Kubernetes
+    // Kind-keyed-array shape) -- each row is a plain object, not wrapped in an array.
     const mockQueryResult = {
-      result: JSON.stringify({ data: [{ name: "test result", metadata: { managedFields: {} } }] }),
+      result: JSON.stringify({ row_0: { name: "test result", metadata: { managedFields: {} } } }),
       graph: JSON.stringify({ Nodes: [], Edges: [] }),
     };
     (executeQuery as jest.Mock).mockResolvedValue(mockQueryResult);
@@ -105,21 +107,19 @@ describe('App Component', () => {
     console.log('Test: Starting filter managed fields test');
     const mockQueryResult = {
       result: JSON.stringify({
-        data: [
-          {
-            name: "test result",
+        row_0: {
+          name: "test result",
+          metadata: {
+            managedFields: { some: "data" },
+            otherField: "should remain"
+          },
+          nestedObject: {
             metadata: {
-              managedFields: { some: "data" },
-              otherField: "should remain"
-            },
-            nestedObject: {
-              metadata: {
-                managedFields: { some: "nested data" },
-                otherNestedField: "should also remain"
-              }
+              managedFields: { some: "nested data" },
+              otherNestedField: "should also remain"
             }
           }
-        ]
+        }
       }),
       graph: JSON.stringify({ Nodes: [], Edges: [] }),
     };
@@ -142,6 +142,37 @@ describe('App Component', () => {
     }, { timeout: 3000 });
 
     console.log('Test: Filter managed fields test completed');
+  });
+
+  test('shows every row of a multi-row query result, not just the first', async () => {
+    // Regression test: handleQuerySubmit used to assume Data was keyed by resource kind with
+    // each value an array (the old Kubernetes shape), so it silently dropped every row of the
+    // real backend's row_0/row_1/... shape -- the results panel always rendered "{}" for a
+    // real, successful, non-empty query. This proves multiple rows from one query all survive.
+    const mockQueryResult = {
+      result: JSON.stringify({
+        row_0: { v_name: 'vm1' },
+        row_1: { v_name: 'vm2' },
+        row_2: { v_name: 'vm3' },
+      }),
+      graph: JSON.stringify({ Nodes: [], Edges: [] }),
+    };
+    (executeQuery as jest.Mock).mockResolvedValue(mockQueryResult);
+
+    render(<App />);
+
+    const queryInput = screen.getByTestId('mock-query-input');
+    await act(async () => {
+      fireEvent.click(queryInput);
+    });
+
+    await waitFor(() => {
+      const resultsDisplay = screen.getByTestId('results-display');
+      expect(resultsDisplay.textContent).toContain('"vm1"');
+      expect(resultsDisplay.textContent).toContain('"vm2"');
+      expect(resultsDisplay.textContent).toContain('"vm3"');
+      expect(resultsDisplay.textContent).not.toBe('{}');
+    });
   });
 
   test('clicking a node fetches and displays resource properties', async () => {
