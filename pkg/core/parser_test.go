@@ -1656,7 +1656,7 @@ func TestParserErrors(t *testing.T) {
 		{
 			name:     "invalid array index",
 			input:    "MATCH (pod:Pod) WHERE pod.spec.containers[a].image = 'nginx' RETURN pod",
-			contains: "expected number or * in array index",
+			contains: "expected number, string, or * in array index",
 		},
 		{
 			name:     "invalid relationship property",
@@ -1671,7 +1671,7 @@ func TestParserErrors(t *testing.T) {
 		{
 			name:     "invalid array index in SET",
 			input:    `MATCH (d:Deployment) SET d.spec.containers[a].image = "nginx" RETURN d`,
-			contains: "expected number or * in array index",
+			contains: "expected number, string, or * in array index",
 		},
 	}
 
@@ -2040,4 +2040,51 @@ func TestParseOrderByLimitSkip(t *testing.T) {
 // Helper function to create int pointers
 func intPtr(i int) *int {
 	return &i
+}
+
+// TestParser_BracketStringKey covers property names that aren't valid bare identifiers
+// (e.g. an Azure tag name containing a space) via v.tags["Centro de Custo"] -- both in a
+// WHERE filter's key path and in a RETURN item's JsonPath.
+func TestParser_BracketStringKey(t *testing.T) {
+	t.Run("WHERE clause", func(t *testing.T) {
+		parser := NewParser(`MATCH (v:vm) WHERE v.tags["Centro de Custo"] = "20010" RETURN v.name`)
+		expr, err := parser.Parse()
+		if err != nil {
+			t.Fatalf("unexpected parse error: %v", err)
+		}
+		matchClause := expr.Clauses[0].(*MatchClause)
+		if len(matchClause.ExtraFilters) != 1 {
+			t.Fatalf("expected 1 filter, got %d", len(matchClause.ExtraFilters))
+		}
+		got := matchClause.ExtraFilters[0].KeyValuePair.Key
+		want := `v.tags["Centro de Custo"]`
+		if got != want {
+			t.Errorf("got key %q, want %q", got, want)
+		}
+	})
+
+	t.Run("RETURN item", func(t *testing.T) {
+		parser := NewParser(`MATCH (v:vm) RETURN v.tags["Centro de Custo"]`)
+		expr, err := parser.Parse()
+		if err != nil {
+			t.Fatalf("unexpected parse error: %v", err)
+		}
+		returnClause := expr.Clauses[1].(*ReturnClause)
+		if len(returnClause.Items) != 1 {
+			t.Fatalf("expected 1 return item, got %d", len(returnClause.Items))
+		}
+		got := returnClause.Items[0].JsonPath
+		want := `v.tags["Centro de Custo"]`
+		if got != want {
+			t.Errorf("got JsonPath %q, want %q", got, want)
+		}
+	})
+
+	t.Run("still rejects a bare identifier index", func(t *testing.T) {
+		parser := NewParser(`MATCH (v:vm) WHERE v.tags[bogus] = "x" RETURN v`)
+		_, err := parser.Parse()
+		if err == nil {
+			t.Fatal("expected a parse error for a non-string, non-numeric, non-wildcard index")
+		}
+	})
 }
