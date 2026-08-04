@@ -111,6 +111,19 @@ func TestSetProfile_ErrorsWithNoCloudSetYet(t *testing.T) {
 	}
 }
 
+func TestSetProfile_ConfigFileWithNoCloudsKey_DoesNotPanic(t *testing.T) {
+	// Written as raw bytes, not via yaml.Marshal(&Config{...}) -- Marshal would emit a "clouds:
+	// {}" key producing a non-nil empty map, masking the bug: a hand-written or otherwise
+	// clouds-less file leaves cfg.Clouds nil after Load, which used to panic in ensureProfile.
+	path := filepath.Join(t.TempDir(), "config")
+	if err := os.WriteFile(path, []byte("current: azure/staging\n"), 0o600); err != nil {
+		t.Fatalf("writing seed config: %v", err)
+	}
+	if err := SetProfile(path, "newprofile"); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
 func TestSetCurrent_CreatesMatchingProfileEntry(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config")
 	if err := SetCurrent(path, "azure", ""); err != nil {

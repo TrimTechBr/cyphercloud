@@ -21,9 +21,6 @@ func SetCurrent(path, cloud, profile string) error {
 	if err != nil {
 		return err
 	}
-	if cfg.Clouds == nil {
-		cfg.Clouds = make(map[string]CloudConfig)
-	}
 
 	if profile == "" {
 		if cc, ok := cfg.Clouds[cloud]; ok && cc.DefaultProfile != "" {
@@ -61,10 +58,15 @@ func SetProfile(path, profile string) error {
 }
 
 // ensureProfile makes sure cfg.Clouds[cloud].Profiles[profile] exists (as a zero-value
-// ProfileConfig if not already present), creating any missing maps along the way. Both
-// SetCurrent and SetProfile call this right before writing, since resolveFromFile treats any
-// profile named by current: as explicit -- see SetCurrent's doc comment.
+// ProfileConfig if not already present), creating any missing maps along the way -- including
+// cfg.Clouds itself, which is nil whenever a hand-written or freshly-loaded config file has no
+// clouds: key at all. Both SetCurrent and SetProfile call this right before writing, since
+// resolveFromFile treats any profile named by current: as explicit -- see SetCurrent's doc
+// comment.
 func ensureProfile(cfg *Config, cloud, profile string) {
+	if cfg.Clouds == nil {
+		cfg.Clouds = make(map[string]CloudConfig)
+	}
 	cc := cfg.Clouds[cloud]
 	if cc.Profiles == nil {
 		cc.Profiles = make(map[string]ProfileConfig)

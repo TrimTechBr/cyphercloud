@@ -77,8 +77,9 @@ func TestBuildDotGraph_EdgeLabelsUseNodeKindAndNameLookedUpByID(t *testing.T) {
 	}
 
 	// The bug this guards against: parsing the ID string instead of looking up Kind/Name
-	// produced kind="" name="subscriptions" for every edge endpoint.
-	if strings.Contains(dot, `"* subscriptions"`) {
+	// produced kind="" name="subscriptions" for every edge endpoint -- rendered as "** subscriptions"
+	// (one literal "*" from the "*%s*" format, one from the empty Kind substituted into it).
+	if strings.Contains(dot, `"** subscriptions"`) {
 		t.Errorf("buildDotGraph output contains the pre-fix garbage label (kind=\"\" name=\"subscriptions\"):\n%s", dot)
 	}
 }
