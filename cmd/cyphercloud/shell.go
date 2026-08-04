@@ -98,10 +98,6 @@ func multiLinePrompt() string {
 	return wrapInColor(prompt, 32) + " "
 }
 
-func SetExecutor(exec queryExecutor) {
-	shellExecutor = exec
-}
-
 type syntaxHighlighter struct {
 	// inBlockComment is the /* */ carry-over state at the start of the line
 	// being painted. The shell updates it after each committed line so a
@@ -652,12 +648,6 @@ func processQuery(query string) (string, core.Graph, error) {
 		buildDataAndGraph(resultMap, &result, &graph)
 	}
 
-	// Sanitize the graph
-	graph, err = sanitizeGraph(graph, result)
-	if err != nil {
-		return "", core.Graph{}, fmt.Errorf("error sanitizing graph: %w", err)
-	}
-
 	execTime = time.Since(startTime)
 	return result, graph, err
 }
@@ -831,7 +821,7 @@ func wrapInColor(input string, color int) string {
 // with the Kubernetes-specific Tier 1 execution engine (ownerReferences/label
 // based matching). No generic equivalent exists yet, so both stub out with a
 // clear error rather than being removed outright — same pattern as
-// newProvider().
+// newExecutor().
 func listRelationshipRules() (string, error) {
 	return "", fmt.Errorf("relationship rules are not available — no provider configured yet")
 }

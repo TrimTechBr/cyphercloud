@@ -96,32 +96,12 @@ func handleQuery(exec queryExecutor) gin.HandlerFunc {
 			return
 		}
 
-		// Deduplicate nodes before serialization
-		seenNodes := make(map[string]bool)
-		var dedupedNodes []core.Node
-		for _, node := range result.Graph.Nodes {
-			nodeKey := fmt.Sprintf("%s/%s", node.Kind, node.Name)
-			if !seenNodes[nodeKey] {
-				seenNodes[nodeKey] = true
-				dedupedNodes = append(dedupedNodes, node)
-			}
-		}
-		result.Graph.Nodes = dedupedNodes
-
 		// Convert to JSON
 		resultJson, err := json.Marshal(result.Data)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Error marshaling result: %v", err)})
 			return
 		}
-
-		// Sanitize the graph before marshalling
-		cleanGraph, err := sanitizeGraph(result.Graph, string(resultJson))
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Error sanitizing graph: %v", err)})
-			return
-		}
-		result.Graph = cleanGraph
 
 		graphJson, err := json.Marshal(result.Graph)
 		if err != nil {

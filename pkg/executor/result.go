@@ -2,6 +2,7 @@ package executor
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/TrimTechBr/cyphercloud/pkg/compiler/kql"
@@ -51,5 +52,6 @@ func buildQueryResult(result provider.QueryResult, shape kql.QueryShape) core.Qu
 	for _, n := range nodesByID {
 		nodes = append(nodes, n)
 	}
+	slices.SortFunc(nodes, func(a, b core.Node) int { return strings.Compare(a.Id, b.Id) })
 	return core.QueryResult{Data: data, Graph: core.Graph{Nodes: nodes, Edges: edges}}
 }

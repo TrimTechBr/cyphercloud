@@ -111,6 +111,52 @@ func TestSetProfile_ErrorsWithNoCloudSetYet(t *testing.T) {
 	}
 }
 
+func TestSetCurrent_CreatesMatchingProfileEntry(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config")
+	if err := SetCurrent(path, "azure", ""); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load failed: %v", err)
+	}
+	if _, ok := cfg.Clouds["azure"].Profiles["default"]; !ok {
+		t.Error("expected Clouds[\"azure\"].Profiles[\"default\"] to exist")
+	}
+}
+
+func TestSetCurrent_ThenResolveProfileConfig_Succeeds(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config")
+	if err := SetCurrent(path, "azure", ""); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	sel, err := Resolve(ResolveOptions{GlobalPath: path})
+	if err != nil {
+		t.Fatalf("Resolve failed: %v", err)
+	}
+	if _, err := ResolveProfileConfig(sel, "", path); err != nil {
+		t.Errorf("ResolveProfileConfig failed after config set-cloud round-trip: %v", err)
+	}
+}
+
+func TestSetProfile_CreatesMatchingProfileEntry(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config")
+	if err := SetCurrent(path, "azure", ""); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if err := SetProfile(path, "prod"); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load failed: %v", err)
+	}
+	if _, ok := cfg.Clouds["azure"].Profiles["prod"]; !ok {
+		t.Error("expected Clouds[\"azure\"].Profiles[\"prod\"] to exist")
+	}
+}
+
 // writeConfigForTest marshals cfg to path as this package's own tests' fixture-setup helper --
 // mirrors what SetCurrent/SetProfile will do internally, used here only to seed a starting file.
 func writeConfigForTest(t *testing.T, path string, cfg *Config) {

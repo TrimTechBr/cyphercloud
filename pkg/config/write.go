@@ -9,9 +9,13 @@ import (
 )
 
 // SetCurrent loads the config at path (a missing file starts fresh, matching Load's own
-// behavior), sets Current to "<cloud>/<profile>", ensures Clouds[cloud] exists, and writes the
-// result back to path (creating parent directories as needed). An empty profile resolves via
-// Clouds[cloud].DefaultProfile if the file already declares one, else the literal "default".
+// behavior), sets Current to "<cloud>/<profile>", ensures Clouds[cloud] and
+// Clouds[cloud].Profiles[profile] both exist, and writes the result back to path (creating parent
+// directories as needed). An empty profile resolves via Clouds[cloud].DefaultProfile if the file
+// already declares one, else the literal "default". The Profiles entry must exist because
+// resolveFromFile marks any profile sourced from current: as explicit, and ResolveProfileConfig
+// errors on an explicit profile that matches nothing -- so writing current: without a matching
+// Profiles entry would make every subsequent command fail.
 func SetCurrent(path, cloud, profile string) error {
 	cfg, err := Load(path)
 	if err != nil {
@@ -30,9 +34,7 @@ func SetCurrent(path, cloud, profile string) error {
 	}
 
 	cfg.Current = fmt.Sprintf("%s/%s", cloud, profile)
-	if _, ok := cfg.Clouds[cloud]; !ok {
-		cfg.Clouds[cloud] = CloudConfig{}
-	}
+	ensureProfile(cfg, cloud, profile)
 
 	return writeConfig(path, cfg)
 }
@@ -53,7 +55,24 @@ func SetProfile(path, profile string) error {
 	}
 
 	cfg.Current = fmt.Sprintf("%s/%s", cloud, profile)
+	ensureProfile(cfg, cloud, profile)
+
 	return writeConfig(path, cfg)
+}
+
+// ensureProfile makes sure cfg.Clouds[cloud].Profiles[profile] exists (as a zero-value
+// ProfileConfig if not already present), creating any missing maps along the way. Both
+// SetCurrent and SetProfile call this right before writing, since resolveFromFile treats any
+// profile named by current: as explicit -- see SetCurrent's doc comment.
+func ensureProfile(cfg *Config, cloud, profile string) {
+	cc := cfg.Clouds[cloud]
+	if cc.Profiles == nil {
+		cc.Profiles = make(map[string]ProfileConfig)
+	}
+	if _, ok := cc.Profiles[profile]; !ok {
+		cc.Profiles[profile] = ProfileConfig{}
+	}
+	cfg.Clouds[cloud] = cc
 }
 
 func writeConfig(path string, cfg *Config) error {

@@ -11,8 +11,9 @@ import (
 )
 
 func runTestCommand(t *testing.T, testName, envVar string, allowNonZeroExit bool, args ...string) (string, string) {
+	homeDir := t.TempDir()
 	cmd := exec.Command(os.Args[0], append([]string{"-test.run=" + testName}, args...)...)
-	cmd.Env = append(os.Environ(), envVar+"=1")
+	cmd.Env = append(os.Environ(), envVar+"=1", "HOME="+homeDir, "USERPROFILE="+homeDir)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
