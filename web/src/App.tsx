@@ -30,7 +30,6 @@ function App() {
   const graphRef = useRef<{ resetGraph: () => void } | null>(null);
   const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
   const [aggregateResults, setAggregateResults] = useState<AggregateResult>({});
-  const [filterManagedFields, setFilterManagedFields] = useState(true);
   const [darkTheme, setDarkTheme] = useState(false);
   const [format, setFormat] = useState<'yaml' | 'json'>('yaml');
   const [queryTimestamp, setQueryTimestamp] = useState<number>(0);
@@ -57,14 +56,6 @@ function App() {
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, []);
-
-  useEffect(() => {
-    if (originalQueryResult && originalQueryResult.result) {
-      const resultData = JSON.parse(originalQueryResult.result);
-      const filteredData = filterResults(resultData);
-      setFilteredResult(JSON.stringify(filteredData, null, 2));
-    }
-  }, [filterManagedFields, originalQueryResult]);
 
   const handleQuerySubmit = async (query: string, selectedText: string | null) => {
     setIsLoading(true);
@@ -139,9 +130,7 @@ function App() {
 
       setOriginalQueryResult(mergedResult);
       const parsedResult = JSON.parse(mergedResult.result);
-      const filteredData = filterResults(parsedResult);
-      const stringifiedFilteredData = JSON.stringify(filteredData, null, 2);
-      setFilteredResult(stringifiedFilteredData);
+      setFilteredResult(JSON.stringify(parsedResult, null, 2));
 
       const endTime = performance.now();
       setQueryStatus({
@@ -170,34 +159,6 @@ function App() {
       setIsLoading(false);
     }
   };
-
-  const filterResults = useCallback((results: any) => {
-    if (!filterManagedFields) {
-      return results;
-    }
-
-    const filterObject = (obj: any): any => {
-      if (Array.isArray(obj)) {
-        return obj.map(filterObject);
-      } else if (obj && typeof obj === 'object') {
-        const newObj: any = {};
-        for (const key in obj) {
-          if (key === 'metadata') {
-            newObj[key] = { ...obj[key] };
-            delete newObj[key].managedFields;
-          } else {
-            newObj[key] = filterObject(obj[key]);
-          }
-        }
-        return newObj;
-      }
-      return obj;
-    };
-
-    const filtered = filterObject(results);
-
-    return filtered;
-  }, [filterManagedFields]);
 
   const handleNodeHover = useCallback((_highlightedNodes: Set<any>) => {
     // Left-panel filtering-by-hover used a resource-kind-keyed scheme the backend hasn't
@@ -284,15 +245,6 @@ function App() {
                 <label className="custom-checkbox small">
                   <input
                     type="checkbox"
-                    checked={filterManagedFields}
-                    onChange={(e) => setFilterManagedFields(e.target.checked)}
-                  />
-                  <span className="checkmark"></span>
-                  Filter Managed Fields
-                </label>
-                <label className="custom-checkbox small">
-                  <input
-                    type="checkbox"
                     checked={darkTheme}
                     onChange={(e) => setDarkTheme(e.target.checked)}
                   />
@@ -348,7 +300,7 @@ function App() {
             isPanelOpen={isPanelOpen}
           />
         </div>
-        <div className="graph-visualization">
+        <div className="graph-panel">
           <GraphVisualization
             ref={graphRef}
             data={originalQueryResult?.graph ?? null}

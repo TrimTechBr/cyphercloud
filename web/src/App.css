@@ -79,9 +79,9 @@ html, body, #root, .App {
   background-color: rgba(0, 0, 0, 0);
 }
 
-.graph-visualization {
+.graph-panel {
   background-color: #1e1e1e;
-  overflow: auto;
+  overflow: hidden;
 }
 
 .left-panel.closed {

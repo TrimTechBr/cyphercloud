@@ -208,64 +208,67 @@ const GraphVisualization = forwardRef<{ resetGraph: () => void }, GraphVisualiza
       ? (highlightNodes.has(node) ? 1 : 0.05)
       : isDarkTheme ? 0.8 : 0.9;
 
-    // Draw the node
-    ctx.beginPath();
-    ctx.arc(node.x, node.y, NODE_R, 0, 2 * Math.PI, false);
-    
-    // Create a radial gradient for 3D effect
-    const baseColor = getNodeColor(node);  // Use our custom color function
-    
     // Ensure coordinates are finite numbers
     const x = isFinite(node.x) ? node.x : 0;
     const y = isFinite(node.y) ? node.y : 0;
-    
-    try {
-      // Adjust light source position for more pronounced 3D effect
-      const gradient = ctx.createRadialGradient(
-        x - NODE_R/2, y - NODE_R/2, 0,  // Light source position (more pronounced)
-        x, y, NODE_R * 1.2  // Slightly larger radius for better edge shading
-      );
-      
-      // Parse the base color to create lighter and darker versions
-      let r = 100, g = 100, b = 100; // Default values
-      
-      if (baseColor && typeof baseColor === 'string') {
-        if (baseColor.startsWith('#')) {
-          const hex = baseColor.slice(1);
-          r = parseInt(hex.slice(0, 2), 16) || r;
-          g = parseInt(hex.slice(2, 4), 16) || g;
-          b = parseInt(hex.slice(4, 6), 16) || b;
-        } else if (baseColor.startsWith('rgb')) {
-          const match = baseColor.match(/\d+/g);
-          if (match && match.length >= 3) {
-            r = parseInt(match[0]) || r;
-            g = parseInt(match[1]) || g;
-            b = parseInt(match[2]) || b;
+
+    // A kind with a mapped, loaded icon shows the icon alone -- no colored circle behind it.
+    // A kind with no icon (or one still loading) falls back to the colored gradient circle.
+    const icon = getNodeIcon(node.kind);
+    const hasIcon = !!(icon && icon.complete && icon.naturalWidth > 0);
+
+    if (!hasIcon) {
+      // Draw the node
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, NODE_R, 0, 2 * Math.PI, false);
+
+      // Create a radial gradient for 3D effect
+      const baseColor = getNodeColor(node);  // Use our custom color function
+
+      try {
+        // Adjust light source position for more pronounced 3D effect
+        const gradient = ctx.createRadialGradient(
+          x - NODE_R/2, y - NODE_R/2, 0,  // Light source position (more pronounced)
+          x, y, NODE_R * 1.2  // Slightly larger radius for better edge shading
+        );
+
+        // Parse the base color to create lighter and darker versions
+        let r = 100, g = 100, b = 100; // Default values
+
+        if (baseColor && typeof baseColor === 'string') {
+          if (baseColor.startsWith('#')) {
+            const hex = baseColor.slice(1);
+            r = parseInt(hex.slice(0, 2), 16) || r;
+            g = parseInt(hex.slice(2, 4), 16) || g;
+            b = parseInt(hex.slice(4, 6), 16) || b;
+          } else if (baseColor.startsWith('rgb')) {
+            const match = baseColor.match(/\d+/g);
+            if (match && match.length >= 3) {
+              r = parseInt(match[0]) || r;
+              g = parseInt(match[1]) || g;
+              b = parseInt(match[2]) || b;
+            }
           }
         }
-      }
-      
-      // Create lighter and darker versions for gradient with more contrast
-      const lighterColor = `rgba(${Math.min(r + 100, 255)}, ${Math.min(g + 100, 255)}, ${Math.min(b + 100, 255)}, 1)`;
-      const darkerColor = `rgba(${Math.max(r - 70, 0)}, ${Math.max(g - 70, 0)}, ${Math.max(b - 70, 0)}, 1)`;
-      
-      // Add color stops to gradient
-      gradient.addColorStop(0, lighterColor);
-      gradient.addColorStop(0.5, baseColor);
-      gradient.addColorStop(1, darkerColor);
-      
-      ctx.fillStyle = gradient;
-    } catch (error) {
-      // Fallback to solid color if gradient creation fails
-      console.warn("Gradient creation failed, using solid color", error);
-      ctx.fillStyle = baseColor;
-    }
-    
-    ctx.fill();
 
-    // Draw the per-kind icon on top of the circle, if one is mapped for this kind
-    const icon = getNodeIcon(node.kind);
-    if (icon && icon.complete && icon.naturalWidth > 0) {
+        // Create lighter and darker versions for gradient with more contrast
+        const lighterColor = `rgba(${Math.min(r + 100, 255)}, ${Math.min(g + 100, 255)}, ${Math.min(b + 100, 255)}, 1)`;
+        const darkerColor = `rgba(${Math.max(r - 70, 0)}, ${Math.max(g - 70, 0)}, ${Math.max(b - 70, 0)}, 1)`;
+
+        // Add color stops to gradient
+        gradient.addColorStop(0, lighterColor);
+        gradient.addColorStop(0.5, baseColor);
+        gradient.addColorStop(1, darkerColor);
+
+        ctx.fillStyle = gradient;
+      } catch (error) {
+        // Fallback to solid color if gradient creation fails
+        console.warn("Gradient creation failed, using solid color", error);
+        ctx.fillStyle = getNodeColor(node);
+      }
+
+      ctx.fill();
+    } else {
       const iconSize = NODE_R * 1.3; // slightly larger than the circle's radius, centered
       ctx.drawImage(icon, x - iconSize / 2, y - iconSize / 2, iconSize, iconSize);
     }

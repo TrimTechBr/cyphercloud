@@ -20,7 +20,7 @@
   margin: 0;
   white-space: pre-wrap;
   word-wrap: break-word;
-  height: 100%;
+  min-height: 100%;
   padding: 4rem 1rem !important;
   animation: fadeInOut 0.5s ease-in-out;
   line-height: 1.5;

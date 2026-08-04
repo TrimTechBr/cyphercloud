@@ -103,47 +103,6 @@ describe('App Component', () => {
     console.log('Test: Results updated successfully');
   }, 15000);
 
-  test('filters managed fields when checkbox is checked', async () => {
-    console.log('Test: Starting filter managed fields test');
-    const mockQueryResult = {
-      result: JSON.stringify({
-        row_0: {
-          name: "test result",
-          metadata: {
-            managedFields: { some: "data" },
-            otherField: "should remain"
-          },
-          nestedObject: {
-            metadata: {
-              managedFields: { some: "nested data" },
-              otherNestedField: "should also remain"
-            }
-          }
-        }
-      }),
-      graph: JSON.stringify({ Nodes: [], Edges: [] }),
-    };
-    (executeQuery as jest.Mock).mockResolvedValue(mockQueryResult);
-
-    render(<App />);
-
-    // Submit a query
-    const queryInput = screen.getByTestId('mock-query-input');
-    await act(async () => {
-      fireEvent.click(queryInput);
-    });
-
-    // Wait for results to appear and check if managedFields are filtered
-    await waitFor(() => {
-      const resultsDisplay = screen.getByTestId('results-display');
-      expect(resultsDisplay.textContent).toContain('"otherField": "should remain"');
-      expect(resultsDisplay.textContent).toContain('"otherNestedField": "should also remain"');
-      expect(resultsDisplay.textContent).not.toContain('"managedFields"');
-    }, { timeout: 3000 });
-
-    console.log('Test: Filter managed fields test completed');
-  });
-
   test('shows every row of a multi-row query result, not just the first', async () => {
     // Regression test: handleQuerySubmit used to assume Data was keyed by resource kind with
     // each value an array (the old Kubernetes shape), so it silently dropped every row of the
