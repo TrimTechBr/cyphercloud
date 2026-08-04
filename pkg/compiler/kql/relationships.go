@@ -3,6 +3,7 @@ package kql
 import (
 	"context"
 	"fmt"
+	"strings"
 )
 
 // relationshipRule compiles the join for one canonical-type pair. Compile takes
@@ -68,6 +69,29 @@ func joinRuleNested(fromType, toType, arrayPath, nestedIdPath string) relationsh
 				kqlStringLiteral(toType), toVar, toVar,
 			)
 			return fmt.Sprintf("%s | join kind=inner (%s) on $left.__fromKey == $right.__toKey | project-away __fromKey, __toKey, item",
+				fromStage, toStage)
+		},
+	}
+}
+
+// resourceGroupContainsRule compiles the generic "resource group contains X" join. Unlike the
+// pair-specific rules in relationshipTable, this works for any kind on the non-resource-group
+// side, using the resourceGroup column every Resources row already carries natively --
+// matched against the resource group's own name. No reference-ID lookup or mv-expand needed.
+func resourceGroupContainsRule(otherType string) relationshipRule {
+	return relationshipRule{
+		FromType: ResourceGroupType,
+		ToType:   otherType,
+		Compile: func(fromVar, toVar string) string {
+			fromStage := fmt.Sprintf(
+				"%s | where type =~ %s | project %s = pack_all() | extend __fromKey = tolower(tostring(%s.name))",
+				TableFor(ResourceGroupType), kqlStringLiteral(ResourceGroupType), fromVar, fromVar,
+			)
+			toStage := fmt.Sprintf(
+				"%s | where type =~ %s | project %s = pack_all() | extend __toKey = tolower(tostring(%s.resourceGroup))",
+				TableFor(otherType), kqlStringLiteral(otherType), toVar, toVar,
+			)
+			return fmt.Sprintf("%s | join kind=inner (%s) on $left.__fromKey == $right.__toKey | project-away __fromKey, __toKey",
 				fromStage, toStage)
 		},
 	}
@@ -149,9 +173,22 @@ func compileRelationship(ctx context.Context, leftVar, leftKind, rightVar, right
 	if err != nil {
 		return "", fmt.Errorf("resolving resource kind %q: %w", rightKind, err)
 	}
+
+	leftIsRG := strings.EqualFold(leftType, ResourceGroupType)
+	rightIsRG := strings.EqualFold(rightType, ResourceGroupType)
+	if leftIsRG && rightIsRG {
+		return "", fmt.Errorf("a resource group cannot contain another resource group")
+	}
+	if leftIsRG {
+		return resourceGroupContainsRule(rightType).Compile(leftVar, rightVar), nil
+	}
+	if rightIsRG {
+		return resourceGroupContainsRule(leftType).Compile(rightVar, leftVar), nil
+	}
+
 	rule, leftIsFrom, ok := findRelationshipRule(leftType, rightType)
 	if !ok {
-		return "", fmt.Errorf("no known relationship between %q and %q — supported pairs: vm<->nic, vm<->disk, nic<->subnet, nic<->publicip, subnet<->vnet, aks<->vnet", leftKind, rightKind)
+		return "", fmt.Errorf("no known relationship between %q and %q — supported pairs: vm<->nic, vm<->disk, nic<->subnet, nic<->publicip, subnet<->vnet, aks<->vnet, resourcegroup<->(any kind, via CONTAINS)", leftKind, rightKind)
 	}
 	if leftIsFrom {
 		return rule.Compile(leftVar, rightVar), nil

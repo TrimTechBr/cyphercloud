@@ -2,6 +2,7 @@ package kql
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
 
@@ -108,5 +109,54 @@ func TestCompileRelationship_ResolveErrorPropagates(t *testing.T) {
 	_, err := compileRelationship(context.Background(), "v", "vm", "n", "nic", resolver)
 	if err == nil {
 		t.Fatal("expected error, got nil")
+	}
+}
+
+func TestCompileRelationship_ResourceGroupContainsVM(t *testing.T) {
+	got, err := compileRelationship(context.Background(), "rg", "resourcegroup", "v", "vm", newFakeResolverWithRG())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := "ResourceContainers | where type =~ 'Microsoft.Resources/subscriptions/resourceGroups' | project rg = pack_all() | extend __fromKey = tolower(tostring(rg.name))" +
+		" | join kind=inner (Resources | where type =~ 'Microsoft.Compute/virtualMachines' | project v = pack_all() | extend __toKey = tolower(tostring(v.resourceGroup)))" +
+		" on $left.__fromKey == $right.__toKey | project-away __fromKey, __toKey"
+	if got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestCompileRelationship_VMContainsResourceGroup_SameJoinRegardlessOfSideOrder(t *testing.T) {
+	// MATCH (v:vm)-[:CONTAINS]->(rg:resourcegroup) must compile to the same shape as the
+	// reverse order, just with fromVar/toVar swapped to match which variable the user put on
+	// which side -- CONTAINS direction is always resourcegroup -> other, regardless of which
+	// side of the arrow the user wrote it on (matching this project's existing convention that
+	// relationship compilation is label/direction-independent).
+	got, err := compileRelationship(context.Background(), "v", "vm", "rg", "resourcegroup", newFakeResolverWithRG())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := "ResourceContainers | where type =~ 'Microsoft.Resources/subscriptions/resourceGroups' | project rg = pack_all() | extend __fromKey = tolower(tostring(rg.name))" +
+		" | join kind=inner (Resources | where type =~ 'Microsoft.Compute/virtualMachines' | project v = pack_all() | extend __toKey = tolower(tostring(v.resourceGroup)))" +
+		" on $left.__fromKey == $right.__toKey | project-away __fromKey, __toKey"
+	if got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestCompileRelationship_ResourceGroupToResourceGroup_Errors(t *testing.T) {
+	_, err := compileRelationship(context.Background(), "rg1", "resourcegroup", "rg2", "resourcegroup", newFakeResolverWithRG())
+	if err == nil {
+		t.Fatal("expected an error, got nil")
+	}
+}
+
+func TestCompileRelationship_ExistingPairsUnaffected(t *testing.T) {
+	// Regression guard: the resource-group special case must not intercept an ordinary pair.
+	got, err := compileRelationship(context.Background(), "v", "vm", "n", "nic", vmNicResolver())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if strings.Contains(got, "ResourceContainers") {
+		t.Errorf("ordinary vm<->nic relationship must not reference ResourceContainers, got:\n%s", got)
 	}
 }
