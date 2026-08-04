@@ -67,3 +67,32 @@ func TestResolveResourceType_NotFound(t *testing.T) {
 		t.Fatal("expected error for unrecognized kind, got nil")
 	}
 }
+
+// TestResolveResourceType_CAFAliases spot-checks the Cloud Adoption Framework
+// abbreviation aliases: a few ordinary ones, plus the two cases where a CAF
+// abbreviation collided across resource types and had to be split (proj,
+// afd), plus that "rg" still resolves to the ResourceGroupType sentinel
+// rather than the CAF page's literal (and structurally different) type.
+func TestResolveResourceType_CAFAliases(t *testing.T) {
+	p := &Provider{}
+	cases := map[string]string{
+		"kv":         "Microsoft.KeyVault/vaults",
+		"st":         "Microsoft.Storage/storageAccounts",
+		"vmss":       "Microsoft.Compute/virtualMachineScaleSets",
+		"aiproj":     "Microsoft.CognitiveServices/accounts/projects",
+		"mlproj":     "Microsoft.MachineLearningServices/workspaces",
+		"afd":        "Microsoft.Cdn/profiles",
+		"afdclassic": "Microsoft.Network/frontDoors",
+		"rg":         "Microsoft.Resources/subscriptions/resourceGroups",
+	}
+	for alias, want := range cases {
+		got, err := p.ResolveResourceType(context.Background(), alias)
+		if err != nil {
+			t.Errorf("alias %q: unexpected error: %v", alias, err)
+			continue
+		}
+		if got != want {
+			t.Errorf("alias %q: got %q, want %q", alias, got, want)
+		}
+	}
+}
