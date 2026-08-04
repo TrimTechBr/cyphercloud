@@ -19,6 +19,18 @@ func mergeGraphs(graph core.Graph, newGraph core.Graph) core.Graph {
 }
 
 func drawGraph(graph core.Graph) (string, error) {
+	ascii, err := dotToAscii(buildDotGraph(graph), true)
+	if err != nil {
+		return "", fmt.Errorf("error converting graph to ASCII: %w", err)
+	}
+
+	return "\n" + ascii, nil
+}
+
+// buildDotGraph renders graph as a Graphviz DOT string, labeling each node/edge with its
+// Kind/Name (looked up from graph.Nodes by ID -- edge.From/To carry full resource IDs, not
+// Kind/Name themselves, so the lookup matters).
+func buildDotGraph(graph core.Graph) string {
 	var graphString strings.Builder
 	graphString.WriteString("graph {\n")
 	if graphLayoutLR {
@@ -45,13 +57,7 @@ func drawGraph(graph core.Graph) (string, error) {
 	}
 
 	graphString.WriteString("}")
-
-	ascii, err := dotToAscii(graphString.String(), true)
-	if err != nil {
-		return "", fmt.Errorf("error converting graph to ASCII: %w", err)
-	}
-
-	return "\n" + ascii, nil
+	return graphString.String()
 }
 
 func dotToAscii(dot string, fancy bool) (string, error) {
