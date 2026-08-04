@@ -386,7 +386,7 @@ const GraphVisualization = forwardRef<{ resetGraph: () => void }, GraphVisualiza
           height={dimensions.height}
           width={dimensions.width}
           linkColor={theme === 'dark' ? "#ffffff" : "#000000"}
-          backgroundColor={theme === 'dark' ? "rgb(18,18,18)" : "rgb(240, 240, 240)"}
+          backgroundColor={theme === 'dark' ? "#0d0e12" : "#e6e8ee"}
           nodeLabel={""}
         />
       </div>

@@ -15,11 +15,12 @@ interface ResultsDisplayProps {
   message?: string | null;
   theme: 'dark' | 'light';
   format: 'yaml' | 'json';
+  onFormatChange?: (format: 'yaml' | 'json') => void;
 }
 
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 
-const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, error, message, theme, format }) => {
+const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, error, message, theme, format, onFormatChange }) => {
   const [originalData, setOriginalData] = useState<JsonValue | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [displayedResult, setDisplayedResult] = useState<string>('');
@@ -201,7 +202,7 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, error, message,
 
   return (
     <div className="results-display">
-      <div className="search-container">
+      <div className="results-toolbar">
         <input
           type="text"
           placeholder="Search results..."
@@ -209,6 +210,24 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, error, message,
           onChange={(e) => setSearchQuery(e.target.value)}
           className="results-search-input"
         />
+        {onFormatChange && (
+          <div className="format-toggle">
+            <button
+              type="button"
+              className={format === 'yaml' ? 'active' : ''}
+              onClick={() => onFormatChange('yaml')}
+            >
+              YAML
+            </button>
+            <button
+              type="button"
+              className={format === 'json' ? 'active' : ''}
+              onClick={() => onFormatChange('json')}
+            >
+              JSON
+            </button>
+          </div>
+        )}
       </div>
       <div className="results-content">
         <SyntaxHighlighter language={format} style={syntaxStyle} customStyle={{fontSize: '14px'}} height={'100%'}>

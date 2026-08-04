@@ -3,7 +3,7 @@
   height: 100%;
   display: flex;
   flex-direction: column;
-  background-color: #1e1e1e;
+  background-color: var(--bg-elevated);
   box-sizing: border-box;
   padding: 0.25rem;
 }
@@ -18,9 +18,4 @@
 .graph-visualization > div {
   width: 100% !important;
   height: 100% !important;
-}
-
-/* Light Theme Adjustments */
-.light-theme.graph-visualization-container {
-  background-color: #f0f0f0; /* Light grey container background */
 }

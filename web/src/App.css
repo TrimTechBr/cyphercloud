@@ -1,29 +1,35 @@
+/* Tone-on-tone scale, same hue family per theme, each step perceptibly
+   lighter (dark theme) or darker (light theme) than the last so adjacent
+   panels never sit at the same value:
+   bg-app (page backdrop) < bg-panel (results/left column)
+     < bg-elevated (query editor + graph "cards") < bg-surface (modals)
+     < bg-surface-alt (inputs/pills inside a surface). */
 :root {
-  --bg-app: #121212;
-  --bg-panel: #1a1a1a;
-  --bg-elevated: #1e1e1e;
-  --bg-surface: #2a2a2a;
-  --bg-surface-alt: #3a3a3a;
-  --text-primary: #e0e0e0;
-  --text-secondary: #888;
-  --border-color: rgba(255, 255, 255, 0.05);
-  --border-color-strong: rgba(255, 255, 255, 0.1);
-  --scrollbar-thumb: rgba(255, 255, 255, 0.15);
-  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.3);
+  --bg-app: #0d0e12;
+  --bg-panel: #17181d;
+  --bg-elevated: #23252c;
+  --bg-surface: #2d2f38;
+  --bg-surface-alt: #3a3d49;
+  --text-primary: #e4e4e8;
+  --text-secondary: #8b8d96;
+  --border-color: rgba(255, 255, 255, 0.08);
+  --border-color-strong: rgba(255, 255, 255, 0.16);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.18);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.32);
 }
 
 .App[data-theme="light"] {
-  --bg-app: #f4f4f6;
-  --bg-panel: #ffffff;
+  --bg-app: #e6e8ee;
+  --bg-panel: #f2f3f7;
   --bg-elevated: #ffffff;
   --bg-surface: #ffffff;
-  --bg-surface-alt: #f0f0f2;
-  --text-primary: #1a1a1a;
-  --text-secondary: #666666;
-  --border-color: rgba(0, 0, 0, 0.08);
-  --border-color-strong: rgba(0, 0, 0, 0.15);
-  --scrollbar-thumb: rgba(0, 0, 0, 0.15);
-  --scrollbar-thumb-hover: rgba(0, 0, 0, 0.3);
+  --bg-surface-alt: #eceef3;
+  --text-primary: #1a1c22;
+  --text-secondary: #5c5f6a;
+  --border-color: rgba(0, 0, 0, 0.1);
+  --border-color-strong: rgba(0, 0, 0, 0.2);
+  --scrollbar-thumb: rgba(0, 0, 0, 0.18);
+  --scrollbar-thumb-hover: rgba(0, 0, 0, 0.32);
 }
 
 html, body, #root, .App {
@@ -76,19 +82,24 @@ html, body, #root, .App {
   background: rgba(255, 255, 255, 0.05);
   transition: background 0.15s ease;
   z-index: 5;
-  grid-column: 2;
 }
 
 .panel-resizer:hover {
   background: linear-gradient(135deg, #ff5757, #8c52ff);
 }
 
+/* .panel-resizer is shared by two different grids: the vertical bar splits
+   .App's columns, the horizontal bar splits .right-panel's rows -- each
+   needs its own explicit grid-column/-row, or the wrong one lands in a
+   phantom track and shoves its neighbor out of its rightful row/column. */
 .panel-resizer-vertical {
   cursor: col-resize;
+  grid-column: 2;
 }
 
 .panel-resizer-horizontal {
   cursor: row-resize;
+  grid-row: 2;
 }
 
 .left-panel {
@@ -109,7 +120,9 @@ html, body, #root, .App {
   box-shadow: -5px 0 15px rgba(0, 0, 0, 0.3);
   position: relative;
   z-index: 1;
-  background-color: var(--bg-elevated);
+  /* Darkest/backdrop tone -- the query editor and graph panel sit on top of
+     it at --bg-elevated, so they read as distinct raised cards. */
+  background-color: var(--bg-app);
 }
 
 .App.left-sidebar-closed .right-panel {
@@ -118,6 +131,7 @@ html, body, #root, .App {
 }
 
 .query-input {
+  grid-row: 1;
   background: var(--bg-elevated);
 }
 
@@ -132,6 +146,7 @@ html, body, #root, .App {
 }
 
 .graph-panel {
+  grid-row: 3;
   background-color: var(--bg-elevated);
   overflow: hidden;
   position: relative;
@@ -177,77 +192,6 @@ html, body, #root, .App {
 .left-panel.closed {
   width: 0;
   overflow: hidden;
-}
-
-.format-selector {
-  position: absolute;
-  bottom: 1rem;
-  left: 1rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  z-index: 3;
-}
-
-.history-modal-open .format-selector {
-  z-index: 2;
-}
-
-.custom-radio {
-  display: flex;
-  align-items: center;
-  position: relative;
-  padding-left: 24px;
-  cursor: pointer;
-  font-family: Arial, sans-serif;
-  font-size: 12px;
-  color: var(--text-primary);
-}
-
-.custom-radio input {
-  position: absolute;
-  opacity: 0;
-  cursor: pointer;
-  height: 0;
-  width: 0;
-}
-
-.radio-mark {
-  position: absolute;
-  top: 0;
-  left: 0;
-  height: 16px;
-  width: 16px;
-  background-color: var(--bg-surface-alt);
-  border-radius: 50%;
-  border: 1px solid var(--border-color-strong);
-  transition: all 0.2s ease;
-}
-
-.custom-radio:hover input ~ .radio-mark {
-  background-color: #444;
-  box-shadow: 0 0 5px rgba(140, 82, 255, 0.3);
-}
-
-.custom-radio input:checked ~ .radio-mark {
-  background: linear-gradient(135deg, #ff5757, #8c52ff);
-  border-color: transparent;
-}
-
-.radio-mark:after {
-  content: "";
-  position: absolute;
-  display: none;
-  top: 5px;
-  left: 5px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: white;
-}
-
-.custom-radio input:checked ~ .radio-mark:after {
-  display: block;
 }
 
 .back-to-results-button {

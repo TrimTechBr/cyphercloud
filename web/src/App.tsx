@@ -281,34 +281,9 @@ function App() {
                 error={error}
                 theme={theme}
                 format={format}
+                onFormatChange={setFormat}
                 key={`results-${queryTimestamp}`}
               />
-            )}
-            {!selectedResource && hasResults && (
-              <div className="format-selector">
-                <label className="custom-radio">
-                  <input
-                    type="radio"
-                    name="format"
-                    value="yaml"
-                    checked={format === 'yaml'}
-                    onChange={(e) => setFormat('yaml')}
-                  />
-                  <span className="radio-mark"></span>
-                  YAML
-                </label>
-                <label className="custom-radio">
-                  <input
-                    type="radio"
-                    name="format"
-                    value="json"
-                    checked={format === 'json'}
-                    onChange={(e) => setFormat('json')}
-                  />
-                  <span className="radio-mark"></span>
-                  JSON
-                </label>
-              </div>
             )}
           </>
         )}
