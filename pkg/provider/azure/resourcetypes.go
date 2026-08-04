@@ -66,6 +66,11 @@ var resourceTypeAliases = map[string]string{
 	"managedidentity": "Microsoft.ManagedIdentity/userAssignedIdentities",
 	"resourcegroup":   "Microsoft.Resources/subscriptions/resourceGroups",
 	"rg":              "Microsoft.Resources/subscriptions/resourceGroups",
+	"subscription":    "Microsoft.Resources/subscriptions",
+	"subscriptions":   "Microsoft.Resources/subscriptions",
+	"sub":             "Microsoft.Resources/subscriptions",
+	"managementgroup":  "Microsoft.Management/managementGroups",
+	"managementgroups": "Microsoft.Management/managementGroups",
 
 	// --- CAF: AI + machine learning ---
 	"srch":   "Microsoft.Search/searchServices",
