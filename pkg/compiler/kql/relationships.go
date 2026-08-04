@@ -97,6 +97,55 @@ func resourceGroupContainsRule(otherType string) relationshipRule {
 	}
 }
 
+// subscriptionContainsRule compiles the generic "subscription contains X" join, mirroring
+// resourceGroupContainsRule but keyed on the subscriptionId column that both ResourceContainers
+// and Resources rows carry -- this one rule covers "subscription contains resourceGroup" and
+// "subscription contains <any other resource>" alike.
+func subscriptionContainsRule(otherType string) relationshipRule {
+	return relationshipRule{
+		FromType: SubscriptionType,
+		ToType:   otherType,
+		Compile: func(fromVar, toVar string) string {
+			fromStage := fmt.Sprintf(
+				"%s | where type =~ %s | project %s = pack_all() | extend __fromKey = tolower(tostring(%s.subscriptionId))",
+				TableFor(SubscriptionType), kqlStringLiteral(SubscriptionType), fromVar, fromVar,
+			)
+			toStage := fmt.Sprintf(
+				"%s | where type =~ %s | project %s = pack_all() | extend __toKey = tolower(tostring(%s.subscriptionId))",
+				TableFor(otherType), kqlStringLiteral(otherType), toVar, toVar,
+			)
+			return fmt.Sprintf("%s | join kind=inner (%s) on $left.__fromKey == $right.__toKey | project-away __fromKey, __toKey",
+				fromStage, toStage)
+		},
+	}
+}
+
+// managementGroupContainsSubscriptionRule compiles "management group contains subscription" by
+// matching every entry in the subscription's properties.managementGroupAncestorsChain (the
+// subscription's full ancestor chain, immediate parent through the tenant root) against the
+// management group's own name. Unlike resourceGroupContainsRule/subscriptionContainsRule this
+// needs an mv-expand since a subscription can sit under several ancestor management groups at
+// once -- a subscription this deep in the hierarchy gets one CONTAINS edge per ancestor, not
+// just its immediate parent.
+func managementGroupContainsSubscriptionRule() relationshipRule {
+	return relationshipRule{
+		FromType: ManagementGroupType,
+		ToType:   SubscriptionType,
+		Compile: func(fromVar, toVar string) string {
+			fromStage := fmt.Sprintf(
+				"%s | where type =~ %s | project %s = pack_all() | extend __fromKey = tolower(tostring(%s.name))",
+				TableFor(ManagementGroupType), kqlStringLiteral(ManagementGroupType), fromVar, fromVar,
+			)
+			toStage := fmt.Sprintf(
+				"%s | where type =~ %s | project %s = pack_all() | mv-expand ancestor = %s.properties.managementGroupAncestorsChain | extend __toKey = tolower(tostring(ancestor.name)) | where isnotempty(__toKey)",
+				TableFor(SubscriptionType), kqlStringLiteral(SubscriptionType), toVar, toVar,
+			)
+			return fmt.Sprintf("%s | join kind=inner (%s) on $left.__fromKey == $right.__toKey | project-away __fromKey, __toKey, ancestor",
+				fromStage, toStage)
+		},
+	}
+}
+
 var subnetToVnetRule = relationshipRule{
 	FromType: "Microsoft.Network/virtualNetworks/subnets",
 	ToType:   "Microsoft.Network/virtualNetworks",
@@ -174,8 +223,42 @@ func compileRelationship(ctx context.Context, leftVar, leftKind, rightVar, right
 		return "", fmt.Errorf("resolving resource kind %q: %w", rightKind, err)
 	}
 
+	leftIsMG := strings.EqualFold(leftType, ManagementGroupType)
+	rightIsMG := strings.EqualFold(rightType, ManagementGroupType)
+	leftIsSub := strings.EqualFold(leftType, SubscriptionType)
+	rightIsSub := strings.EqualFold(rightType, SubscriptionType)
 	leftIsRG := strings.EqualFold(leftType, ResourceGroupType)
 	rightIsRG := strings.EqualFold(rightType, ResourceGroupType)
+
+	// Management group only relates to a subscription (a direct or transitive member) --
+	// skipping straight to a resource group or a plain resource isn't supported.
+	if leftIsMG || rightIsMG {
+		if leftIsMG && rightIsMG {
+			return "", fmt.Errorf("a management group cannot contain another management group")
+		}
+		if leftIsMG && rightIsSub {
+			return managementGroupContainsSubscriptionRule().Compile(leftVar, rightVar), nil
+		}
+		if rightIsMG && leftIsSub {
+			return managementGroupContainsSubscriptionRule().Compile(rightVar, leftVar), nil
+		}
+		otherKind := rightKind
+		if rightIsMG {
+			otherKind = leftKind
+		}
+		return "", fmt.Errorf("a management group only relates to a subscription, not %q", otherKind)
+	}
+
+	if leftIsSub && rightIsSub {
+		return "", fmt.Errorf("a subscription cannot contain another subscription")
+	}
+	if leftIsSub {
+		return subscriptionContainsRule(rightType).Compile(leftVar, rightVar), nil
+	}
+	if rightIsSub {
+		return subscriptionContainsRule(leftType).Compile(rightVar, leftVar), nil
+	}
+
 	if leftIsRG && rightIsRG {
 		return "", fmt.Errorf("a resource group cannot contain another resource group")
 	}
@@ -188,7 +271,7 @@ func compileRelationship(ctx context.Context, leftVar, leftKind, rightVar, right
 
 	rule, leftIsFrom, ok := findRelationshipRule(leftType, rightType)
 	if !ok {
-		return "", fmt.Errorf("no known relationship between %q and %q — supported pairs: vm<->nic, vm<->disk, nic<->subnet, nic<->publicip, subnet<->vnet, aks<->vnet, resourcegroup<->(any kind, via CONTAINS)", leftKind, rightKind)
+		return "", fmt.Errorf("no known relationship between %q and %q — supported pairs: vm<->nic, vm<->disk, nic<->subnet, nic<->publicip, subnet<->vnet, aks<->vnet, resourcegroup<->(any kind, via CONTAINS), subscription<->(any kind, via CONTAINS), managementgroup<->subscription", leftKind, rightKind)
 	}
 	if leftIsFrom {
 		return rule.Compile(leftVar, rightVar), nil

@@ -41,17 +41,17 @@ describe('ResultsDisplay', () => {
   };
 
   it('renders without crashing', () => {
-    render(<ResultsDisplay result={null} error={null} darkTheme={false} format="yaml" />);
+    render(<ResultsDisplay result={null} error={null} theme="dark" format="yaml" />);
     expect(screen.getByText('No results yet')).toBeInTheDocument();
   });
 
   it('renders error message when error is provided', () => {
-    render(<ResultsDisplay result={null} error="Test error" darkTheme={false} format="yaml" />);
+    render(<ResultsDisplay result={null} error="Test error" theme="dark" format="yaml" />);
     expect(screen.getByText('Test error')).toBeInTheDocument();
   });
 
   it('renders data in YAML format', async () => {
-    render(<ResultsDisplay result={JSON.stringify(sampleData)} error={null} darkTheme={false} format="yaml" />);
+    render(<ResultsDisplay result={JSON.stringify(sampleData)} error={null} theme="dark" format="yaml" />);
     await waitFor(() => {
       const content = screen.getByRole('code');
       expect(content.textContent).toContain('test-deployment');
@@ -60,7 +60,7 @@ describe('ResultsDisplay', () => {
   });
 
   it('renders data in JSON format', async () => {
-    render(<ResultsDisplay result={JSON.stringify(sampleData)} error={null} darkTheme={false} format="json" />);
+    render(<ResultsDisplay result={JSON.stringify(sampleData)} error={null} theme="dark" format="json" />);
     await waitFor(() => {
       const content = screen.getByRole('code');
       expect(content.textContent).toContain('"name": "test-deployment"');
@@ -69,7 +69,7 @@ describe('ResultsDisplay', () => {
   });
 
   it('filters results when searching', async () => {
-    render(<ResultsDisplay result={JSON.stringify(sampleData)} error={null} darkTheme={false} format="yaml" />);
+    render(<ResultsDisplay result={JSON.stringify(sampleData)} error={null} theme="dark" format="yaml" />);
     
     const searchInput = screen.getByPlaceholderText('Search results...');
     fireEvent.change(searchInput, { target: { value: 'replicas' } });
@@ -87,7 +87,7 @@ describe('ResultsDisplay', () => {
   });
 
   it('maintains structure when filtering nested objects', async () => {
-    render(<ResultsDisplay result={JSON.stringify(sampleData)} error={null} darkTheme={false} format="yaml" />);
+    render(<ResultsDisplay result={JSON.stringify(sampleData)} error={null} theme="dark" format="yaml" />);
     
     const searchInput = screen.getByPlaceholderText('Search results...');
     fireEvent.change(searchInput, { target: { value: 'generation' } });
@@ -105,7 +105,7 @@ describe('ResultsDisplay', () => {
   });
 
   it('clears filter when search is empty', async () => {
-    render(<ResultsDisplay result={JSON.stringify(sampleData)} error={null} darkTheme={false} format="yaml" />);
+    render(<ResultsDisplay result={JSON.stringify(sampleData)} error={null} theme="dark" format="yaml" />);
     
     const searchInput = screen.getByPlaceholderText('Search results...');
     

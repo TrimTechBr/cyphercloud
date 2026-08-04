@@ -22,7 +22,7 @@ describe('GraphVisualization Component', () => {
 
   test('renders GraphVisualization component', () => {
     const { getByTestId } = render(
-      <GraphVisualization data={null} onNodeHover={() => {}} />
+      <GraphVisualization data={null} onNodeHover={() => {}} theme="dark" />
     );
     expect(getByTestId('graph-container')).toBeDefined();
   });
@@ -42,7 +42,7 @@ describe('GraphVisualization Component', () => {
       ],
     });
 
-    render(<GraphVisualization data={graphJson} onNodeHover={() => {}} />);
+    render(<GraphVisualization data={graphJson} onNodeHover={() => {}} theme="dark" />);
 
     expect(lastGraphDataProp).not.toBeNull();
     expect(lastGraphDataProp.nodes).toHaveLength(2);
@@ -63,7 +63,7 @@ describe('GraphVisualization Component', () => {
       Edges: [],
     });
 
-    render(<GraphVisualization data={graphJson} onNodeHover={() => {}} />);
+    render(<GraphVisualization data={graphJson} onNodeHover={() => {}} theme="dark" />);
 
     // nodeCanvasObject itself isn't invoked by the mocked ForceGraph2D (it never calls the
     // callback props it receives), so this test only exercises that getNodeColor/icon lookup

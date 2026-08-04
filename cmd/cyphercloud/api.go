@@ -68,9 +68,6 @@ func setupAPIRoutes(router *gin.Engine, exec queryExecutor) {
 		api.POST("/query", handleQuery(exec))
 		api.GET("/health", handleHealth)
 
-		api.GET("/config", handleGetConfig)
-		api.POST("/config", handleSetConfig)
-
 		if fetcher, ok := exec.(resourcePropertiesFetcher); ok {
 			api.GET("/resource", handleResource(fetcher))
 		}
@@ -151,31 +148,3 @@ func handleHealth(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }
 
-func handleSetConfig(c *gin.Context) {
-	var config struct {
-		DryRun *bool `json:"dryRun"`
-	}
-
-	if err := c.BindJSON(&config); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("Invalid request: %v", err)})
-		return
-	}
-
-	// Update dry run mode if provided. We only store the flag here; nothing
-	// currently reads it back (dry-run application was removed with the
-	// Kubernetes-specific execution engine).
-	if config.DryRun != nil {
-		DryRun = *config.DryRun
-	}
-
-	// Return the updated configuration
-	c.JSON(http.StatusOK, gin.H{
-		"dryRun": DryRun,
-	})
-}
-
-func handleGetConfig(c *gin.Context) {
-	c.JSON(http.StatusOK, gin.H{
-		"dryRun": DryRun,
-	})
-}

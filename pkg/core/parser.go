@@ -668,7 +668,7 @@ func (p *Parser) parseReturnItems() ([]*ReturnItem, error) {
 				path.WriteString(p.current.Literal)
 				p.advance()
 
-				// Handle array indices and dots
+				// Handle array indices, string keys, and dots
 				if p.current.Type == LBRACKET {
 					p.advance()
 					path.WriteString("[")
@@ -677,8 +677,15 @@ func (p *Parser) parseReturnItems() ([]*ReturnItem, error) {
 					if p.current.Type == ILLEGAL && p.current.Literal == "*" {
 						path.WriteString("*")
 						p.advance()
+					} else if p.current.Type == STRING {
+						// String key, e.g. v.tags["Centro de Custo"] -- see the identical
+						// case in parseFilters for why this is re-quoted rather than passed
+						// through verbatim.
+						key := strings.Trim(p.current.Literal, "\"")
+						path.WriteString(fmt.Sprintf("%q", key))
+						p.advance()
 					} else if p.current.Type != NUMBER {
-						return nil, fmt.Errorf("expected number or * in array index, got \"%v\"", p.current.Literal)
+						return nil, fmt.Errorf("expected number, string, or * in array index, got \"%v\"", p.current.Literal)
 					} else {
 						path.WriteString(p.current.Literal)
 						p.advance()
@@ -886,8 +893,17 @@ func (p *Parser) parseFilters() ([]*Filter, error) {
 					} else if p.current.Type == NUMBER {
 						path.WriteString(p.current.Literal)
 						p.advance()
+					} else if p.current.Type == STRING {
+						// String key, e.g. v.tags["Centro de Custo"] -- for property names
+						// (dynamic-object keys such as Azure tag names) that aren't valid bare
+						// identifiers because they contain a space or other special character.
+						// Re-quoted with %q rather than passed through verbatim so the compiler
+						// receives an already-safe, backslash-escaped literal to embed in KQL.
+						key := strings.Trim(p.current.Literal, "\"")
+						path.WriteString(fmt.Sprintf("%q", key))
+						p.advance()
 					} else {
-						return nil, fmt.Errorf("expected number or * in array index, got \"%v\"", p.current.Literal)
+						return nil, fmt.Errorf("expected number, string, or * in array index, got \"%v\"", p.current.Literal)
 					}
 					if p.current.Type != RBRACKET {
 						return nil, fmt.Errorf("expected closing bracket, got \"%v\"", p.current.Literal)

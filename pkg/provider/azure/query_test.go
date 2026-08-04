@@ -150,6 +150,26 @@ func TestListResources_BuildsKQLAndReencodesRows(t *testing.T) {
 	}
 }
 
+// TestListResources_RoutesContainerTypesToResourceContainers guards against a regression
+// where ListResources hardcoded the Resources table -- a resource group, subscription or
+// management group lives in ResourceContainers and would silently return zero rows there.
+func TestListResources_RoutesContainerTypesToResourceContainers(t *testing.T) {
+	fake := &fakeResourceGraphClient{
+		resp: armresourcegraph.ClientResourcesResponse{
+			QueryResponse: armresourcegraph.QueryResponse{Data: []any{}},
+		},
+	}
+	p := &Provider{resourceGraph: fake}
+
+	if _, err := p.ListResources(context.Background(), "Microsoft.Resources/subscriptions/resourceGroups", provider.Scope{Contexts: []string{"sub-1"}}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	wantKQL := "ResourceContainers | where type =~ 'Microsoft.Resources/subscriptions/resourceGroups'"
+	if fake.lastQuery.Query == nil || *fake.lastQuery.Query != wantKQL {
+		t.Errorf("KQL = %v, want %q", fake.lastQuery.Query, wantKQL)
+	}
+}
+
 func TestNativeQuery_PassesSkipAndLimitToRequestOptions(t *testing.T) {
 	fake := &fakeResourceGraphClient{
 		resp: armresourcegraph.ClientResourcesResponse{

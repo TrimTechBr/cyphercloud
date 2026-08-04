@@ -20,6 +20,47 @@ interface AggregateResult {
   [key: string]: any;
 }
 
+// Drag-to-resize for one axis. Returns the dragged size in pixels (null until the user has
+// actually dragged at least once, so callers can fall back to their CSS default until then)
+// and the mousedown handler to put on the resizer bar. containerRef, when given, makes drag
+// position relative to that element's own top/left instead of the viewport's -- needed for the
+// query-input/graph-panel split, which doesn't start at the window's edge.
+function useDragResize(axis: 'x' | 'y', containerRef?: React.RefObject<HTMLElement | null>) {
+  const [size, setSize] = useState<number | null>(null);
+  const dragging = useRef(false);
+
+  const onMouseDown = useCallback((e: React.MouseEvent) => {
+    dragging.current = true;
+    e.preventDefault();
+  }, []);
+
+  useEffect(() => {
+    const onMouseMove = (e: MouseEvent) => {
+      if (!dragging.current) return;
+      const origin = containerRef?.current
+        ? (axis === 'x' ? containerRef.current.getBoundingClientRect().left : containerRef.current.getBoundingClientRect().top)
+        : 0;
+      const pos = (axis === 'x' ? e.clientX : e.clientY) - origin;
+      setSize(pos);
+      // GraphVisualization sizes its canvas from its container's clientWidth/clientHeight on
+      // window 'resize' -- dragging a panel boundary doesn't fire that natively, so nudge it
+      // ourselves each frame the drag moves so the graph visibly keeps pace with the drag.
+      window.dispatchEvent(new Event('resize'));
+    };
+    const onMouseUp = () => {
+      dragging.current = false;
+    };
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+    };
+  }, [axis, containerRef]);
+
+  return [size, onMouseDown] as const;
+}
+
 function App() {
   const [originalQueryResult, setOriginalQueryResult] = useState<QueryResponse | null>(null);
   const [filteredResult, setFilteredResult] = useState<string | null>(null);
@@ -30,8 +71,7 @@ function App() {
   const graphRef = useRef<{ resetGraph: () => void } | null>(null);
   const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
   const [aggregateResults, setAggregateResults] = useState<AggregateResult>({});
-  const [filterManagedFields, setFilterManagedFields] = useState(true);
-  const [darkTheme, setDarkTheme] = useState(false);
+  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [format, setFormat] = useState<'yaml' | 'json'>('yaml');
   const [queryTimestamp, setQueryTimestamp] = useState<number>(0);
   const [selectedResource, setSelectedResource] = useState<{
@@ -42,6 +82,10 @@ function App() {
     loading: boolean;
     error: string | null;
   } | null>(null);
+
+  const rightPanelRef = useRef<HTMLDivElement>(null);
+  const [leftPanelWidth, onLeftResizerMouseDown] = useDragResize('x');
+  const [queryInputHeight, onRowResizerMouseDown] = useDragResize('y', rightPanelRef);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -57,14 +101,6 @@ function App() {
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, []);
-
-  useEffect(() => {
-    if (originalQueryResult && originalQueryResult.result) {
-      const resultData = JSON.parse(originalQueryResult.result);
-      const filteredData = filterResults(resultData);
-      setFilteredResult(JSON.stringify(filteredData, null, 2));
-    }
-  }, [filterManagedFields, originalQueryResult]);
 
   const handleQuerySubmit = async (query: string, selectedText: string | null) => {
     setIsLoading(true);
@@ -139,9 +175,7 @@ function App() {
 
       setOriginalQueryResult(mergedResult);
       const parsedResult = JSON.parse(mergedResult.result);
-      const filteredData = filterResults(parsedResult);
-      const stringifiedFilteredData = JSON.stringify(filteredData, null, 2);
-      setFilteredResult(stringifiedFilteredData);
+      setFilteredResult(JSON.stringify(parsedResult, null, 2));
 
       const endTime = performance.now();
       setQueryStatus({
@@ -170,34 +204,6 @@ function App() {
       setIsLoading(false);
     }
   };
-
-  const filterResults = useCallback((results: any) => {
-    if (!filterManagedFields) {
-      return results;
-    }
-
-    const filterObject = (obj: any): any => {
-      if (Array.isArray(obj)) {
-        return obj.map(filterObject);
-      } else if (obj && typeof obj === 'object') {
-        const newObj: any = {};
-        for (const key in obj) {
-          if (key === 'metadata') {
-            newObj[key] = { ...obj[key] };
-            delete newObj[key].managedFields;
-          } else {
-            newObj[key] = filterObject(obj[key]);
-          }
-        }
-        return newObj;
-      }
-      return obj;
-    };
-
-    const filtered = filterObject(results);
-
-    return filtered;
-  }, [filterManagedFields]);
 
   const handleNodeHover = useCallback((_highlightedNodes: Set<any>) => {
     // Left-panel filtering-by-hover used a resource-kind-keyed scheme the backend hasn't
@@ -229,42 +235,42 @@ function App() {
 
   const hasResults = originalQueryResult && originalQueryResult.result && Object.keys(JSON.parse(originalQueryResult.result)).length > 0;
 
+  const toggleSidebar = () => {
+    setIsPanelOpen((prev) => !prev);
+    setTimeout(() => {
+      window.dispatchEvent(new Event('resize'));
+    }, 10);
+  };
+
   return (
-    <div className={`App ${!isPanelOpen ? 'left-sidebar-closed' : ''} ${isHistoryModalOpen ? 'history-modal-open' : ''}`}>
-      {!isPanelOpen && (
-        <button className="toggle-button" onClick={() => {
-          setIsPanelOpen(!isPanelOpen);
-          setTimeout(() => {
-            window.dispatchEvent(new Event('resize'));
-          }, 10);
-        }}>
-          {"→"}
-        </button>
-      )}
+    <div
+      className={`App ${!isPanelOpen ? 'left-sidebar-closed' : ''} ${isHistoryModalOpen ? 'history-modal-open' : ''}`}
+      data-theme={theme}
+      style={isPanelOpen && leftPanelWidth != null ? { gridTemplateColumns: `minmax(200px, ${leftPanelWidth}px) 6px minmax(300px, 1fr)` } : undefined}
+    >
+      <button
+        className="theme-toggle-button"
+        onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+        title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+      >
+        {theme === 'dark' ? '☀️' : '🌙'}
+      </button>
       <div className={`left-panel ${!isPanelOpen ? 'closed' : ''} ${hasResults ? 'has-results' : ''}`}>
         {isPanelOpen && (
           <>
-            <button className="toggle-button panel-close-button" onClick={() => {
-              setIsPanelOpen(false);
-              setTimeout(() => {
-                window.dispatchEvent(new Event('resize'));
-              }, 10);
-            }}>
-              {"←"}
-            </button>
             {selectedResource ? (
               <>
                 <button
                   className="back-to-results-button"
                   onClick={() => setSelectedResource(null)}
                 >
-                  {"← Back to query results"}
+                  <span aria-hidden="true">←</span> Back to query results
                 </button>
                 <ResultsDisplay
                   result={selectedResource.properties}
                   error={selectedResource.error}
                   message={selectedResource.loading ? `Loading ${selectedResource.name}...` : null}
-                  darkTheme={darkTheme}
+                  theme={theme}
                   format="json"
                   key={`resource-${selectedResource.id}`}
                 />
@@ -273,71 +279,26 @@ function App() {
               <ResultsDisplay
                 result={filteredResult}
                 error={error}
-                darkTheme={darkTheme}
+                theme={theme}
                 format={format}
+                onFormatChange={setFormat}
                 key={`results-${queryTimestamp}`}
               />
-            )}
-            {!selectedResource && hasResults && (
-              <div>
-              <div className="filter-options-container">
-                <label className="custom-checkbox small">
-                  <input
-                    type="checkbox"
-                    checked={filterManagedFields}
-                    onChange={(e) => setFilterManagedFields(e.target.checked)}
-                  />
-                  <span className="checkmark"></span>
-                  Filter Managed Fields
-                </label>
-                <label className="custom-checkbox small">
-                  <input
-                    type="checkbox"
-                    checked={darkTheme}
-                    onChange={(e) => setDarkTheme(e.target.checked)}
-                  />
-                  <span className="checkmark"></span>
-                  Flat Background
-                </label>
-              </div>
-              <div className="format-selector">
-                <label className="custom-radio">
-                  <input
-                    type="radio"
-                    name="format"
-                    value="yaml"
-                    checked={format === 'yaml'}
-                    onChange={(e) => setFormat('yaml')}
-                  />
-                  <span className="radio-mark"></span>
-                  YAML
-                </label>
-                <label className="custom-radio">
-                  <input
-                    type="radio"
-                    name="format"
-                    value="json"
-                    checked={format === 'json'}
-                    onChange={(e) => setFormat('json')}
-                  />
-                  <span className="radio-mark"></span>
-                  JSON
-                </label>
-              </div>
-            </div>
             )}
           </>
         )}
       </div>
-      <div className="right-panel">
-        <button className="toggle-button right-toggle" onClick={() => {
-            setIsPanelOpen(!isPanelOpen);
-            setTimeout(() => {
-            window.dispatchEvent(new Event('resize'));
-            }, 10);
-        }}>
-            {"→"}
-        </button>
+      {isPanelOpen && (
+        <div
+          className="panel-resizer panel-resizer-vertical"
+          onMouseDown={onLeftResizerMouseDown}
+        />
+      )}
+      <div
+        className="right-panel"
+        ref={rightPanelRef}
+        style={isPanelOpen && queryInputHeight != null ? { gridTemplateRows: `minmax(120px, ${queryInputHeight}px) 6px minmax(200px, 1fr)` } : undefined}
+      >
         <div className="query-input">
           <QueryInput
             onSubmit={handleQuerySubmit}
@@ -346,14 +307,37 @@ function App() {
             isHistoryModalOpen={isHistoryModalOpen}
             setIsHistoryModalOpen={setIsHistoryModalOpen}
             isPanelOpen={isPanelOpen}
+            theme={theme}
           />
         </div>
-        <div className="graph-visualization">
+        {isPanelOpen && (
+          <div
+            className="panel-resizer panel-resizer-horizontal"
+            onMouseDown={onRowResizerMouseDown}
+          />
+        )}
+        <div className="graph-panel">
+          <button
+            className="expand-toggle-button"
+            onClick={toggleSidebar}
+            title={isPanelOpen ? 'Expand graph panel' : 'Restore results panel'}
+          >
+            {isPanelOpen ? (
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5" />
+              </svg>
+            )}
+          </button>
           <GraphVisualization
             ref={graphRef}
             data={originalQueryResult?.graph ?? null}
             onNodeHover={handleNodeHover}
             onNodeClick={handleNodeClick}
+            theme={theme}
           />
         </div>
       </div>

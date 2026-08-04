@@ -13,7 +13,7 @@
 }
 
 .history-modal {
-  background-color: #2a2a2a;
+  background-color: var(--bg-surface);
   border-radius: 8px;
   padding: 20px;
   width: 80%;
@@ -26,7 +26,7 @@
 .history-modal h2 {
   margin-top: 0;
   margin-bottom: 15px;
-  color: #e0e0e0;
+  color: var(--text-primary);
   font-family: Arial, sans-serif;
 }
 
@@ -34,9 +34,9 @@
   width: calc(100% - 16px);
   padding: 8px;
   margin-bottom: 10px;
-  background-color: #3a3a3a;
-  border: 1px solid #4a4a4a;
-  color: #e0e0e0;
+  background-color: var(--bg-surface-alt);
+  border: 1px solid var(--border-color-strong);
+  color: var(--text-primary);
   border-radius: 4px;
 }
 
@@ -51,13 +51,13 @@
 .history-list li {
   padding: 0;
   cursor: pointer;
-  color: #e0e0e0;
+  color: var(--text-primary);
   transition: background-color 0.2s;
 }
 
 .history-list li:hover,
 .history-list li.selected {
-  background-color: #3a3a3a;
+  background-color: var(--bg-surface-alt);
 }
 
 .history-list li pre {

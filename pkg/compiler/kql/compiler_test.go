@@ -97,6 +97,33 @@ func TestCompile_InlineNodeProperty(t *testing.T) {
 	}
 }
 
+// TestCompile_TagBracketStringKey covers a WHERE filter and a RETURN item on a bracket
+// string-keyed tag path (v.tags["Centro de Custo"]) end to end: the WHERE predicate must
+// embed the bracket syntax verbatim (valid Kusto dynamic-object indexing), and the RETURN
+// item -- since it has no explicit alias -- must get a sanitized column name with no raw
+// quotes or spaces, which are not legal in a bare Kusto identifier.
+func TestCompile_TagBracketStringKey(t *testing.T) {
+	ast := &core.Expression{Clauses: []core.Clause{
+		&core.MatchClause{
+			Nodes: []*core.NodePattern{{ResourceProperties: &core.ResourceProperties{Name: "v", Kind: "vm"}}},
+			ExtraFilters: []*core.Filter{
+				{Type: "KeyValuePair", KeyValuePair: &core.KeyValuePair{Key: `v.tags["Centro de Custo"]`, Value: "20010", Operator: "EQUALS"}},
+			},
+		},
+		&core.ReturnClause{Items: []*core.ReturnItem{{JsonPath: `v.tags["Centro de Custo"]`}}},
+	}}
+	resolver := &fakeResolver{types: map[string]string{"vm": "Microsoft.Compute/virtualMachines"}}
+
+	got, _, err := Compile(context.Background(), ast, provider.Scope{}, resolver)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := `Resources | where type =~ 'Microsoft.Compute/virtualMachines' | project v = pack_all() | where v.tags["Centro de Custo"] == '20010' | project v_tags__Centro_de_Custo__ = v.tags["Centro de Custo"], __shape_v_id = v.id, __shape_v_name = v.name`
+	if got.Raw != want {
+		t.Errorf("got  %q\nwant %q", got.Raw, want)
+	}
+}
+
 func TestCompile_RejectsCreateClause(t *testing.T) {
 	ast := &core.Expression{Clauses: []core.Clause{&core.CreateClause{}}}
 	_, _, err := Compile(context.Background(), ast, provider.Scope{}, &fakeResolver{})

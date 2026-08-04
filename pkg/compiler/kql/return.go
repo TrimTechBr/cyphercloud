@@ -7,7 +7,22 @@ import (
 	"github.com/TrimTechBr/cyphercloud/pkg/core"
 )
 
-var returnAliasSanitizer = strings.NewReplacer(".", "_", "[", "_", "]", "_")
+// sanitizeAlias turns an arbitrary JsonPath into a valid KQL column identifier: only
+// ASCII letters, digits and underscore survive, everything else (dots, brackets, quotes,
+// spaces, ...) becomes '_'. A plain replacer for just ".[]" isn't enough once JsonPath can
+// embed a quoted bracket key (e.g. v.tags["Centro de Custo"]) -- its quotes and space are
+// not legal in a bare Kusto identifier either.
+func sanitizeAlias(jsonPath string) string {
+	var b strings.Builder
+	for _, r := range jsonPath {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' {
+			b.WriteRune(r)
+		} else {
+			b.WriteRune('_')
+		}
+	}
+	return b.String()
+}
 
 // returnCompilation is compileReturnClause's result: the trailing KQL stage text
 // (projection/summarize/order-by, and LIMIT when SKIP is absent), plus Skip/Limit
@@ -73,7 +88,7 @@ func compileReturnClause(rc *core.ReturnClause, nodes []NodeShape) (returnCompil
 		for _, item := range rc.Items {
 			alias := item.Alias
 			if alias == "" {
-				alias = returnAliasSanitizer.Replace(item.JsonPath)
+				alias = sanitizeAlias(item.JsonPath)
 			}
 			outputAlias[item.JsonPath] = alias
 			outputAlias[alias] = alias

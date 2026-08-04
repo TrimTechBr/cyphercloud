@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Light as SyntaxHighlighter } from 'react-syntax-highlighter';
 import json from 'react-syntax-highlighter/dist/esm/languages/hljs/json';
 import yaml from 'react-syntax-highlighter/dist/esm/languages/hljs/yaml';
-import { gradientDark, qtcreatorDark } from 'react-syntax-highlighter/dist/esm/styles/hljs';
+import { qtcreatorDark, github } from 'react-syntax-highlighter/dist/esm/styles/hljs';
 import * as jsYaml from 'js-yaml';
 import './ResultsDisplay.css';
 
@@ -13,13 +13,14 @@ interface ResultsDisplayProps {
   result: string | null;
   error: string | null;
   message?: string | null;
-  darkTheme: boolean;
+  theme: 'dark' | 'light';
   format: 'yaml' | 'json';
+  onFormatChange?: (format: 'yaml' | 'json') => void;
 }
 
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 
-const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, error, message, darkTheme, format }) => {
+const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, error, message, theme, format, onFormatChange }) => {
   const [originalData, setOriginalData] = useState<JsonValue | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [displayedResult, setDisplayedResult] = useState<string>('');
@@ -194,14 +195,14 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, error, message,
     }
   }, [searchQuery, originalData, format]);
 
-  const theme = darkTheme ? qtcreatorDark : gradientDark;
+  const syntaxStyle = theme === 'dark' ? qtcreatorDark : github;
 
   if (error) return <div className="results-display error results-empty">{error}</div>;
-  if (!result) return <div className="results-display results-empty">No results yet</div>;
+  if (!result) return <div className="results-display results-empty">{message || "No results yet"}</div>;
 
   return (
     <div className="results-display">
-      <div className="search-container">
+      <div className="results-toolbar">
         <input
           type="text"
           placeholder="Search results..."
@@ -209,17 +210,31 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, error, message,
           onChange={(e) => setSearchQuery(e.target.value)}
           className="results-search-input"
         />
+        {onFormatChange && (
+          <div className="format-toggle">
+            <button
+              type="button"
+              className={format === 'yaml' ? 'active' : ''}
+              onClick={() => onFormatChange('yaml')}
+            >
+              YAML
+            </button>
+            <button
+              type="button"
+              className={format === 'json' ? 'active' : ''}
+              onClick={() => onFormatChange('json')}
+            >
+              JSON
+            </button>
+          </div>
+        )}
       </div>
-      <div className="left-panel-before"></div>
       <div className="results-content">
-        <SyntaxHighlighter language={format} style={theme} customStyle={{fontSize: '14px'}} height={'100%'}>
+        <SyntaxHighlighter language={format} style={syntaxStyle} customStyle={{fontSize: '14px'}} height={'100%'}>
           {displayedResult}
         </SyntaxHighlighter>
       </div>
-      <div className="bottom-controls">
-        <div className="left-panel-after"></div>
-      </div>
-      
+
       {/* Floating notification with key to force re-render */}
       {showNotification && (
         <div className="info-notification" key={`notification-${notificationIdRef.current}`}>

@@ -11,14 +11,11 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var (
-	Version = "dev"
-	DryRun  = false
-)
+var Version = "dev"
 
 func getVersionInfo() string {
 	return fmt.Sprintf(
-		"Cyphernetes %s\n"+
+		"CypherCloud %s\n"+
 			"License: Apache 2.0\n"+
 			"Source: https://github.com/TrimTechBr/cyphercloud\n",
 		Version,
@@ -88,7 +85,6 @@ func init() {
 	rootCmd.PersistentFlags().String("profile", "", "The profile to use — overrides config file and CYPHERCLOUD_PROFILE")
 	rootCmd.PersistentFlags().BoolVar(&core.NoColor, "no-color", false, "Disable colored output in shell and query results")
 	rootCmd.PersistentFlags().BoolP("version", "v", false, "Show version and exit")
-	rootCmd.PersistentFlags().BoolVar(&DryRun, "dry-run", false, "Enable dry-run mode for all operations")
 
 	// Add version command
 	rootCmd.AddCommand(&cobra.Command{

@@ -1,63 +1,133 @@
+/* Tone-on-tone scale, same hue family per theme, each step perceptibly
+   lighter (dark theme) or darker (light theme) than the last so adjacent
+   panels never sit at the same value:
+   bg-app (page backdrop) < bg-panel (results/left column)
+     < bg-elevated (query editor + graph "cards") < bg-surface (modals)
+     < bg-surface-alt (inputs/pills inside a surface). */
+:root {
+  --bg-app: #0d0e12;
+  --bg-panel: #17181d;
+  --bg-elevated: #23252c;
+  --bg-surface: #2d2f38;
+  --bg-surface-alt: #3a3d49;
+  --text-primary: #e4e4e8;
+  --text-secondary: #8b8d96;
+  --border-color: rgba(255, 255, 255, 0.08);
+  --border-color-strong: rgba(255, 255, 255, 0.16);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.18);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.32);
+}
+
+.App[data-theme="light"] {
+  --bg-app: #e6e8ee;
+  --bg-panel: #f2f3f7;
+  --bg-elevated: #ffffff;
+  --bg-surface: #ffffff;
+  --bg-surface-alt: #eceef3;
+  --text-primary: #1a1c22;
+  --text-secondary: #5c5f6a;
+  --border-color: rgba(0, 0, 0, 0.1);
+  --border-color-strong: rgba(0, 0, 0, 0.2);
+  --scrollbar-thumb: rgba(0, 0, 0, 0.18);
+  --scrollbar-thumb-hover: rgba(0, 0, 0, 0.32);
+}
+
 html, body, #root, .App {
   height: 100%;
   margin: 0;
   padding: 0;
-  background-color: #121212;
-  color: #e0e0e0;
+  background-color: var(--bg-app);
+  color: var(--text-primary);
 }
 
 .App {
   display: grid;
-  grid-template-columns: 1fr 2fr;
+  grid-template-columns: 1fr 6px 2fr;
+  position: relative;
 }
 
 .App.left-sidebar-closed {
-  grid-template-columns: 0 2fr !important;
+  grid-template-columns: 0 0 2fr !important;
+}
+
+.theme-toggle-button {
+  position: absolute;
+  /* Bottom-right, not top-right: the query editor's own History button
+     sits top-right at the same inset, and both are absolutely positioned
+     against different ancestors (.App vs .query-editor) that happen to
+     share the same right edge in the open-sidebar layout -- top-right
+     for both collided. */
+  bottom: 1rem;
+  right: 1rem;
+  width: 2.5rem;
+  height: 2.5rem;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color-strong);
+  border-radius: 50%;
+  cursor: pointer;
+  font-size: 1rem;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  filter: grayscale(100%);
+  transition: background-color 0.2s ease, transform 0.2s ease;
+}
+
+.theme-toggle-button:hover {
+  background: var(--bg-surface-alt);
+  transform: translateY(-2px);
+}
+
+.history-modal-open .theme-toggle-button {
+  z-index: 1;
+}
+
+.panel-resizer {
+  background: rgba(255, 255, 255, 0.05);
+  transition: background 0.15s ease;
+  z-index: 5;
+}
+
+.panel-resizer:hover {
+  background: linear-gradient(135deg, #ff5757, #8c52ff);
+}
+
+/* .panel-resizer is shared by two different grids: the vertical bar splits
+   .App's columns, the horizontal bar splits .right-panel's rows -- each
+   needs its own explicit grid-column/-row, or the wrong one lands in a
+   phantom track and shoves its neighbor out of its rightful row/column. */
+.panel-resizer-vertical {
+  cursor: col-resize;
+  grid-column: 2;
+}
+
+.panel-resizer-horizontal {
+  cursor: row-resize;
+  grid-row: 2;
 }
 
 .left-panel {
-  background-color: #1a1a1a;
+  grid-column: 1;
+  background-color: var(--bg-panel);
   overflow-y: hidden;
   position: relative;
-  border-right: 1px solid rgba(255, 255, 255, 0.05);
-}
-
-.left-panel::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 4rem;
-  z-index: 2;
-  pointer-events: none;
-  width: 100%;
-  backdrop-filter: blur(5px);
-  background: linear-gradient(to bottom, rgba(26, 26, 26, 0), rgba(26, 26, 26, 0.9));
-}
-
-.filter-checkbox-container {
-  position: absolute;
-  bottom: 1rem;
-  left: 1rem;
-  z-index: 3;
+  border-right: 1px solid var(--border-color);
   display: flex;
-  align-items: center;
-  color: #e0e0e0;
-}
-
-.filter-checkbox-container input {
-  margin-right: 0.5rem;
+  flex-direction: column;
 }
 
 .right-panel {
+  grid-column: 3;
   display: grid;
-  grid-template-rows: 1fr 2fr;
+  grid-template-rows: 1fr 6px 2fr;
   overflow: hidden;
   box-shadow: -5px 0 15px rgba(0, 0, 0, 0.3);
   position: relative;
   z-index: 1;
-  background-color: #1e1e1e;
+  /* Darkest/backdrop tone -- the query editor and graph panel sit on top of
+     it at --bg-elevated, so they read as distinct raised cards. */
+  background-color: var(--bg-app);
 }
 
 .App.left-sidebar-closed .right-panel {
@@ -66,7 +136,8 @@ html, body, #root, .App {
 }
 
 .query-input {
-  background: #1e1e1e;
+  grid-row: 1;
+  background: var(--bg-elevated);
 }
 
 .App.left-sidebar-closed .query-input {
@@ -79,9 +150,48 @@ html, body, #root, .App {
   background-color: rgba(0, 0, 0, 0);
 }
 
-.graph-visualization {
-  background-color: #1e1e1e;
-  overflow: auto;
+.graph-panel {
+  grid-row: 3;
+  background-color: var(--bg-elevated);
+  overflow: hidden;
+  position: relative;
+}
+
+.expand-toggle-button {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  width: 2rem;
+  height: 2rem;
+  background: rgba(0, 0, 0, 0.35);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  cursor: pointer;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.2s ease;
+}
+
+.expand-toggle-button:hover {
+  background: rgba(0, 0, 0, 0.55);
+}
+
+/* When the sidebar is closed, the query box floats top-right over the graph --
+   keep the restore control on the opposite corner so the two never overlap. */
+.App.left-sidebar-closed .expand-toggle-button {
+  left: 0.75rem;
+  right: auto;
+}
+
+/* .right-panel drops its grid-row split (1fr query-input / 2fr graph) when the sidebar
+   closes, since .query-input becomes position: absolute at that point -- without an
+   explicit height here, .graph-panel has nothing to size against as a plain block child
+   and collapses to its content's natural height instead of filling the freed-up space. */
+.App.left-sidebar-closed .graph-panel {
+  height: 100%;
 }
 
 .left-panel.closed {
@@ -89,224 +199,71 @@ html, body, #root, .App {
   overflow: hidden;
 }
 
-.toggle-button {
-  position: absolute;
-  top: 1rem;
-  left: 1rem;
-  width: 2.5rem;
-  height: 2.5rem;
-  background: linear-gradient(135deg, #ff5757, #8c52ff);
-  color: #fff;
-  border: none;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: all 0.3s ease;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 1.2rem;
-  box-shadow: 0 0 10px rgba(140, 82, 255, 0.5);
-}
-
-.history-modal-open .toggle-button {
-  z-index: 1;
-}
-
-.toggle-button:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 0 15px rgba(140, 82, 255, 0.7);
-}
-
-.App .right-panel .toggle-button {
-  display: none;
-}
-
-.App.left-sidebar-closed .right-panel .toggle-button {
-  display: block;
-}
-
-/* Custom checkbox styles */
-.custom-checkbox {
-  display: flex;
-  align-items: center;
-  position: relative;
-  padding-left: 28px;
-  cursor: pointer;
-  font-family: Arial, sans-serif;
-  color: #ffffff;
-}
-
-.custom-checkbox.small {
-  font-size: 12px;
-  padding-left: 24px;
-}
-
-.custom-checkbox input {
-  position: absolute;
-  opacity: 0;
-  cursor: pointer;
-  height: 0;
-  width: 0;
-}
-
-.checkmark {
-  position: absolute;
-  top: -1px;
-  left: 0;
-  height: 20px;
-  width: 20px;
-  background-color: #333;
-  border-radius: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  transition: all 0.2s ease;
-}
-
-.custom-checkbox.small .checkmark {
-  height: 16px;
-  width: 16px;
-  top: 0;
-}
-
-.custom-checkbox:hover input ~ .checkmark {
-  background-color: #444;
-  box-shadow: 0 0 5px rgba(140, 82, 255, 0.3);
-}
-
-.custom-checkbox input:checked ~ .checkmark {
-  background: linear-gradient(135deg, #ff5757, #8c52ff);
-  border-color: transparent;
-}
-
-.checkmark:after {
-  content: "";
-  position: absolute;
-  display: none;
-}
-
-.custom-checkbox input:checked ~ .checkmark:after {
-  display: block;
-}
-
-.custom-checkbox .checkmark:after {
-  left: 7px;
-  top: 3px;
-  width: 4px;
-  height: 8px;
-  border: solid white;
-  border-width: 0 2px 2px 0;
-  transform: rotate(45deg);
-}
-
-.custom-checkbox.small .checkmark:after {
-  left: 5px;
-  top: 2px;
-  width: 3px;
-  height: 7px;
-}
-
-.filter-options-container {
-  position: absolute;
-  bottom: 1rem;
-  left: 1rem;
-  z-index: 3;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.history-modal-open .filter-options-container {
-  z-index: 2;
-}
-
-.format-selector {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  z-index: 3;
-}
-
-.history-modal-open .format-selector {
-  z-index: 2;
-}
-
-.custom-radio {
-  display: flex;
-  align-items: center;
-  position: relative;
-  padding-left: 24px;
-  cursor: pointer;
-  font-family: Arial, sans-serif;
-  font-size: 12px;
-  color: #ffffff;
-}
-
-.custom-radio input {
-  position: absolute;
-  opacity: 0;
-  cursor: pointer;
-  height: 0;
-  width: 0;
-}
-
-.radio-mark {
-  position: absolute;
-  top: 0;
-  left: 0;
-  height: 16px;
-  width: 16px;
-  background-color: #333;
-  border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  transition: all 0.2s ease;
-}
-
-.custom-radio:hover input ~ .radio-mark {
-  background-color: #444;
-  box-shadow: 0 0 5px rgba(140, 82, 255, 0.3);
-}
-
-.custom-radio input:checked ~ .radio-mark {
-  background: linear-gradient(135deg, #ff5757, #8c52ff);
-  border-color: transparent;
-}
-
-.radio-mark:after {
-  content: "";
-  position: absolute;
-  display: none;
-  top: 5px;
-  left: 5px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: white;
-}
-
-.custom-radio input:checked ~ .radio-mark:after {
-  display: block;
-}
-
-.panel-close-button {
-  left: auto;
-  right: 1rem;
-}
-
 .back-to-results-button {
-  display: block;
-  margin: 3.5rem 1rem 0.5rem;
-  padding: 0.5rem 0.75rem;
-  background: linear-gradient(135deg, #ff5757, #8c52ff);
-  color: #fff;
-  border: none;
-  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  align-self: flex-start;
+  flex-shrink: 0;
+  margin: 0.75rem 0 0 0.75rem;
+  padding: 0.4rem 0.75rem;
+  background: var(--bg-surface-alt);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color-strong);
+  border-radius: 6px;
   cursor: pointer;
-  transition: all 0.3s ease;
-  font-size: 0.85rem;
-  box-shadow: 0 0 10px rgba(140, 82, 255, 0.5);
+  transition: all 0.2s ease;
+  font-size: 0.8rem;
 }
 
 .back-to-results-button:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 0 15px rgba(140, 82, 255, 0.7);
+  background: var(--bg-surface);
+  border-color: rgba(140, 82, 255, 0.4);
+}
+
+/* Themed scrollbars: Firefox */
+.left-panel,
+.results-content,
+.history-list,
+.suggestions,
+.namespace-selector {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+/* Themed scrollbars: WebKit/Chromium */
+.left-panel::-webkit-scrollbar,
+.results-content::-webkit-scrollbar,
+.history-list::-webkit-scrollbar,
+.suggestions::-webkit-scrollbar,
+.namespace-selector::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.left-panel::-webkit-scrollbar-track,
+.results-content::-webkit-scrollbar-track,
+.history-list::-webkit-scrollbar-track,
+.suggestions::-webkit-scrollbar-track,
+.namespace-selector::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.left-panel::-webkit-scrollbar-thumb,
+.results-content::-webkit-scrollbar-thumb,
+.history-list::-webkit-scrollbar-thumb,
+.suggestions::-webkit-scrollbar-thumb,
+.namespace-selector::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+.left-panel::-webkit-scrollbar-thumb:hover,
+.results-content::-webkit-scrollbar-thumb:hover,
+.history-list::-webkit-scrollbar-thumb:hover,
+.suggestions::-webkit-scrollbar-thumb:hover,
+.namespace-selector::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-thumb-hover);
 }

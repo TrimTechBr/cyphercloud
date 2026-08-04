@@ -2,17 +2,25 @@ package kql
 
 import "strings"
 
-// ResourceGroupType is the canonical Azure Resource Graph type for a resource group.
-// Resource groups (and subscriptions, not modeled yet) live in the ResourceContainers table,
-// never in Resources, which holds only individual resources.
-const ResourceGroupType = "Microsoft.Resources/subscriptions/resourceGroups"
+// ResourceGroupType, SubscriptionType and ManagementGroupType are the canonical Azure Resource
+// Graph types for the three container kinds the ResourceContainers table holds -- everything
+// else (individual resources) lives in Resources.
+const (
+	ResourceGroupType   = "Microsoft.Resources/subscriptions/resourceGroups"
+	SubscriptionType    = "Microsoft.Resources/subscriptions"
+	ManagementGroupType = "Microsoft.Management/managementGroups"
+)
 
 // TableFor returns the Azure Resource Graph table a canonical resource type is queried from.
 func TableFor(canonicalType string) string {
-	if strings.EqualFold(canonicalType, ResourceGroupType) {
+	switch {
+	case strings.EqualFold(canonicalType, ResourceGroupType),
+		strings.EqualFold(canonicalType, SubscriptionType),
+		strings.EqualFold(canonicalType, ManagementGroupType):
 		return "ResourceContainers"
+	default:
+		return "Resources"
 	}
-	return "Resources"
 }
 
 // StringLiteral exports kqlStringLiteral for pkg/executor's GetResourceProperties, which

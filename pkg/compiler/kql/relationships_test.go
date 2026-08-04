@@ -150,6 +150,81 @@ func TestCompileRelationship_ResourceGroupToResourceGroup_Errors(t *testing.T) {
 	}
 }
 
+func TestCompileRelationship_SubscriptionContainsVM(t *testing.T) {
+	got, err := compileRelationship(context.Background(), "s", "subscription", "v", "vm", newFakeResolverWithRG())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := "ResourceContainers | where type =~ 'Microsoft.Resources/subscriptions' | project s = pack_all() | extend __fromKey = tolower(tostring(s.subscriptionId))" +
+		" | join kind=inner (Resources | where type =~ 'Microsoft.Compute/virtualMachines' | project v = pack_all() | extend __toKey = tolower(tostring(v.subscriptionId)))" +
+		" on $left.__fromKey == $right.__toKey | project-away __fromKey, __toKey"
+	if got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestCompileRelationship_SubscriptionContainsResourceGroup(t *testing.T) {
+	got, err := compileRelationship(context.Background(), "s", "subscription", "rg", "resourcegroup", newFakeResolverWithRG())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := "ResourceContainers | where type =~ 'Microsoft.Resources/subscriptions' | project s = pack_all() | extend __fromKey = tolower(tostring(s.subscriptionId))" +
+		" | join kind=inner (ResourceContainers | where type =~ 'Microsoft.Resources/subscriptions/resourceGroups' | project rg = pack_all() | extend __toKey = tolower(tostring(rg.subscriptionId)))" +
+		" on $left.__fromKey == $right.__toKey | project-away __fromKey, __toKey"
+	if got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestCompileRelationship_SubscriptionToSubscription_Errors(t *testing.T) {
+	_, err := compileRelationship(context.Background(), "s1", "subscription", "s2", "subscription", newFakeResolverWithRG())
+	if err == nil {
+		t.Fatal("expected an error, got nil")
+	}
+}
+
+func TestCompileRelationship_ManagementGroupContainsSubscription(t *testing.T) {
+	got, err := compileRelationship(context.Background(), "mg", "managementgroup", "s", "subscription", newFakeResolverWithRG())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := "ResourceContainers | where type =~ 'Microsoft.Management/managementGroups' | project mg = pack_all() | extend __fromKey = tolower(tostring(mg.name))" +
+		" | join kind=inner (ResourceContainers | where type =~ 'Microsoft.Resources/subscriptions' | project s = pack_all() | mv-expand ancestor = s.properties.managementGroupAncestorsChain | extend __toKey = tolower(tostring(ancestor.name)) | where isnotempty(__toKey))" +
+		" on $left.__fromKey == $right.__toKey | project-away __fromKey, __toKey, ancestor"
+	if got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestCompileRelationship_SubscriptionContainsManagementGroup_SameJoinRegardlessOfSideOrder(t *testing.T) {
+	got, err := compileRelationship(context.Background(), "s", "subscription", "mg", "managementgroup", newFakeResolverWithRG())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := "ResourceContainers | where type =~ 'Microsoft.Management/managementGroups' | project mg = pack_all() | extend __fromKey = tolower(tostring(mg.name))" +
+		" | join kind=inner (ResourceContainers | where type =~ 'Microsoft.Resources/subscriptions' | project s = pack_all() | mv-expand ancestor = s.properties.managementGroupAncestorsChain | extend __toKey = tolower(tostring(ancestor.name)) | where isnotempty(__toKey))" +
+		" on $left.__fromKey == $right.__toKey | project-away __fromKey, __toKey, ancestor"
+	if got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestCompileRelationship_ManagementGroupToManagementGroup_Errors(t *testing.T) {
+	_, err := compileRelationship(context.Background(), "mg1", "managementgroup", "mg2", "managementgroup", newFakeResolverWithRG())
+	if err == nil {
+		t.Fatal("expected an error, got nil")
+	}
+}
+
+func TestCompileRelationship_ManagementGroupToVM_Errors(t *testing.T) {
+	// A management group only relates to a subscription -- skipping straight to a plain
+	// resource (or a resource group) is not a supported pair.
+	_, err := compileRelationship(context.Background(), "mg", "managementgroup", "v", "vm", newFakeResolverWithRG())
+	if err == nil {
+		t.Fatal("expected an error, got nil")
+	}
+}
+
 func TestCompileRelationship_ExistingPairsUnaffected(t *testing.T) {
 	// Regression guard: the resource-group special case must not intercept an ordinary pair.
 	got, err := compileRelationship(context.Background(), "v", "vm", "n", "nic", vmNicResolver())

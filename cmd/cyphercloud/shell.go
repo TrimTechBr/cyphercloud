@@ -523,12 +523,6 @@ func initAndRunShell(_ *cobra.Command, _ []string) {
 			} else {
 				fmt.Println("Graph layout: Top to Bottom")
 			}
-		} else if input == "\\dr" {
-			// Toggle dry-run mode. The flag is currently unused by Execute
-			// (no provider is wired up to mutate anything yet); flip it here
-			// so it's ready once a real provider consumes it.
-			DryRun = !DryRun
-			fmt.Printf("Dry-run mode: %t\n\n", DryRun)
 		} else if input == "\\rr" {
 			// Fetch all configured relationship rules
 			rules, err := listRelationshipRules()
@@ -873,7 +867,6 @@ func printHelp() {
 %s
 %s
 %s
-%s
 
 %s
 %s
@@ -899,7 +892,6 @@ func printHelp() {
 		formatCmd("\\m, \\multiline", "Toggle multiline input mode"),
 		formatCmd("\\v", "Toggle Vi keybindings"),
 		formatCmd("\\r, \\raw", "Toggle raw JSON output"),
-		formatCmd("\\dr, \\dry-run", "Toggle dry-run mode"),
 		formatCmd("\\rr, \\relationship-rules", "List available relationship rules"),
 		formatCmd("\\rl, \\relationship-rule <rule-name>", "Describe relationship rule"),
 

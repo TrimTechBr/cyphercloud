@@ -8,6 +8,7 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resourcegraph/armresourcegraph"
 
+	"github.com/TrimTechBr/cyphercloud/pkg/compiler/kql"
 	"github.com/TrimTechBr/cyphercloud/pkg/provider"
 )
 
@@ -56,8 +57,8 @@ func queryRequestOptions(query provider.CompiledQuery) *armresourcegraph.QueryRe
 }
 
 func (p *Provider) ListResources(ctx context.Context, resourceType string, scope provider.Scope) ([]provider.ResourceRef, error) {
-	kql := fmt.Sprintf("Resources | where type =~ %s", kqlStringLiteral(resourceType))
-	result, err := p.NativeQuery(ctx, provider.CompiledQuery{Raw: kql, Scope: scope})
+	raw := fmt.Sprintf("%s | where type =~ %s", kql.TableFor(resourceType), kqlStringLiteral(resourceType))
+	result, err := p.NativeQuery(ctx, provider.CompiledQuery{Raw: raw, Scope: scope})
 	if err != nil {
 		return nil, err
 	}
