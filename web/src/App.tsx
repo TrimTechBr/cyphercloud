@@ -2,12 +2,12 @@ import React, { useState, useCallback, useRef, useEffect } from 'react';
 import QueryInput from './components/QueryInput';
 import ResultsDisplay from './components/ResultsDisplay';
 import GraphVisualization from './components/GraphVisualization';
-import { executeQuery, QueryResponse } from './api/queryApi';
+import { executeQuery, fetchResourceProperties, QueryResponse } from './api/queryApi';
 import { splitQueries } from './utils/queries';
 import './App.css';
 
 interface AccumulatedResult {
-  [key: string]: any[];
+  [key: string]: any;
 }
 
 interface QueryStatus {
@@ -34,6 +34,14 @@ function App() {
   const [darkTheme, setDarkTheme] = useState(false);
   const [format, setFormat] = useState<'yaml' | 'json'>('yaml');
   const [queryTimestamp, setQueryTimestamp] = useState<number>(0);
+  const [selectedResource, setSelectedResource] = useState<{
+    kind: string;
+    id: string;
+    name: string;
+    properties: string | null;
+    loading: boolean;
+    error: string | null;
+  } | null>(null);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -67,15 +75,16 @@ function App() {
       if (graphRef.current && typeof graphRef.current.resetGraph === 'function') {
         graphRef.current.resetGraph();
       }
+      setSelectedResource(null);
 
       const queries = splitQueries(selectedText || query);
 
       const results: QueryResponse[] = [];
-      const uniqueResults = new Set<string>();
+      const combinedData: AccumulatedResult = {};
       let newAggregateResults: AggregateResult = {};
 
-      for (const singleQuery of queries) {
-        const result = await executeQuery(singleQuery);
+      for (let queryIndex = 0; queryIndex < queries.length; queryIndex++) {
+        const result = await executeQuery(queries[queryIndex]);
         if (result && result.result) {
           results.push(result);
 
@@ -87,10 +96,13 @@ function App() {
               } else {
                 console.warn(`Unexpected aggregate value type: ${typeof value}`);
               }
-            } else if (Array.isArray(value)) {
-              for (const item of value) {
-                uniqueResults.add(JSON.stringify({ [key]: item }));
-              }
+            } else {
+              // Each query's Data is keyed row_0, row_1, ... (pkg/executor's row-based shape,
+              // not the old Kubernetes Kind-keyed-array shape). Prefix with the query's index
+              // when merging multiple semicolon-separated statements so keys from different
+              // queries never collide.
+              const mergedKey = queries.length > 1 ? `q${queryIndex}_${key}` : key;
+              combinedData[mergedKey] = value;
             }
           }
         }
@@ -102,13 +114,7 @@ function App() {
       const mergedResult: QueryResponse = {
         result: JSON.stringify(
           {
-            ...Array.from(uniqueResults).reduce((acc: AccumulatedResult, curr) => {
-              const parsed = JSON.parse(curr);
-              const key = Object.keys(parsed)[0];
-              if (!acc[key]) acc[key] = [];
-              acc[key].push(parsed[key]);
-              return acc;
-            }, {}),
+            ...combinedData,
             ...(Object.keys(newAggregateResults).length > 0 ? { aggregate: newAggregateResults } : {})
           },
           null,
@@ -152,6 +158,7 @@ function App() {
       if (graphRef.current && typeof graphRef.current.resetGraph === 'function') {
         graphRef.current.resetGraph();
       }
+      setSelectedResource(null);
 
       const endTime = performance.now();
       setQueryStatus({
@@ -192,44 +199,33 @@ function App() {
     return filtered;
   }, [filterManagedFields]);
 
-  const handleNodeHover = useCallback((highlightedNodes: Set<any>) => {
-    if (!originalQueryResult || !originalQueryResult.result) {
+  const handleNodeHover = useCallback((_highlightedNodes: Set<any>) => {
+    // Left-panel filtering-by-hover used a resource-kind-keyed scheme the backend hasn't
+    // produced since sub-project 5 (pkg/executor's row-based Data shape) -- retired here.
+    // GraphVisualization's own in-canvas highlight rendering doesn't depend on this callback
+    // doing anything; onNodeClick (handleNodeClick above) now drives the left panel instead.
+  }, []);
+
+  const handleNodeClick = useCallback((node: { kind: string; id: string; name: string } | null) => {
+    if (!node) {
+      setSelectedResource(null);
       return;
     }
 
-    try {
-      const resultData = JSON.parse(originalQueryResult.result);
-      let filteredData: any;
+    setSelectedResource({ kind: node.kind, id: node.id, name: node.name, properties: null, loading: true, error: null });
 
-      if (highlightedNodes.size === 0) {
-        filteredData = resultData;
-      } else {
-        filteredData = {};
-        for (const [key, value] of Object.entries(resultData)) {
-          if (key !== 'aggregate' && Array.isArray(value)) {
-            filteredData[key] = [];
-            const highlightedNodesArr = Array.from(highlightedNodes);
-            highlightedNodesArr.forEach((highlightedNode) => {
-              if (highlightedNode.dataRefId === key) {
-                const includedItems = value.filter((item) => item.name === highlightedNode.name);
-                if (includedItems.length > 0) {
-                  filteredData[key] = [...filteredData[key], ...includedItems];
-                }
-              }
-            });
-            if (filteredData[key].length === 0) {
-              delete filteredData[key];
-            }
-          }
-        }
-      }
-
-      const finalFilteredData = filterResults(filteredData);
-      setFilteredResult(JSON.stringify(finalFilteredData, null, 2));
-    } catch (err) {
-      console.error('Error filtering results:', err);
-    }
-  }, [originalQueryResult, filterResults]);
+    fetchResourceProperties(node.kind, node.id)
+      .then((properties) => {
+        setSelectedResource((prev) =>
+          prev && prev.id === node.id ? { ...prev, properties, loading: false } : prev
+        );
+      })
+      .catch((err) => {
+        setSelectedResource((prev) =>
+          prev && prev.id === node.id ? { ...prev, error: String(err), loading: false } : prev
+        );
+      });
+  }, []);
 
   const hasResults = originalQueryResult && originalQueryResult.result && Object.keys(JSON.parse(originalQueryResult.result)).length > 0;
 
@@ -256,14 +252,33 @@ function App() {
             }}>
               {"←"}
             </button>
-            <ResultsDisplay 
-              result={filteredResult} 
-              error={error}
-              darkTheme={darkTheme}
-              format={format}
-              key={`results-${queryTimestamp}`}
-            />
-            {hasResults && (
+            {selectedResource ? (
+              <>
+                <button
+                  className="back-to-results-button"
+                  onClick={() => setSelectedResource(null)}
+                >
+                  {"← Back to query results"}
+                </button>
+                <ResultsDisplay
+                  result={selectedResource.properties}
+                  error={selectedResource.error}
+                  message={selectedResource.loading ? `Loading ${selectedResource.name}...` : null}
+                  darkTheme={darkTheme}
+                  format="json"
+                  key={`resource-${selectedResource.id}`}
+                />
+              </>
+            ) : (
+              <ResultsDisplay
+                result={filteredResult}
+                error={error}
+                darkTheme={darkTheme}
+                format={format}
+                key={`results-${queryTimestamp}`}
+              />
+            )}
+            {!selectedResource && hasResults && (
               <div>
               <div className="filter-options-container">
                 <label className="custom-checkbox small">
@@ -334,10 +349,11 @@ function App() {
           />
         </div>
         <div className="graph-visualization">
-          <GraphVisualization 
+          <GraphVisualization
             ref={graphRef}
-            data={originalQueryResult?.graph ?? null} 
+            data={originalQueryResult?.graph ?? null}
             onNodeHover={handleNodeHover}
+            onNodeClick={handleNodeClick}
           />
         </div>
       </div>

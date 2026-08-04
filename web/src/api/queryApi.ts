@@ -6,6 +6,17 @@ export interface QueryResponse {
   error?: string;
 }
 
+export async function fetchResourceProperties(kind: string, id: string): Promise<string> {
+  const response = await fetch(`/api/resource?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`);
+
+  if (!response.ok) {
+    const data = await response.json();
+    throw new Error(data.error || `Failed to fetch resource properties (status ${response.status})`);
+  }
+
+  return response.text();
+}
+
 export async function executeQuery(query: string): Promise<QueryResponse> {
   const response = await fetch('/api/query', {
     method: 'POST',

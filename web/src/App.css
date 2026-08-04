@@ -291,3 +291,22 @@ html, body, #root, .App {
   left: auto;
   right: 1rem;
 }
+
+.back-to-results-button {
+  display: block;
+  margin: 3.5rem 1rem 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background: linear-gradient(135deg, #ff5757, #8c52ff);
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  font-size: 0.85rem;
+  box-shadow: 0 0 10px rgba(140, 82, 255, 0.5);
+}
+
+.back-to-results-button:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 0 15px rgba(140, 82, 255, 0.7);
+}

@@ -22,6 +22,6 @@ func compileNodeStage(ctx context.Context, varName, kind string, resolver Resour
 	if err != nil {
 		return "", fmt.Errorf("resolving resource kind %q: %w", kind, err)
 	}
-	return fmt.Sprintf("Resources | where type =~ %s | project %s = pack_all()",
-		kqlStringLiteral(canonicalType), varName), nil
+	return fmt.Sprintf("%s | where type =~ %s | project %s = pack_all()",
+		TableFor(canonicalType), kqlStringLiteral(canonicalType), varName), nil
 }

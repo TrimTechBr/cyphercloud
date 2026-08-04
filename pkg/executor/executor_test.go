@@ -2,9 +2,12 @@ package executor
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
+	"github.com/TrimTechBr/cyphercloud/pkg/compiler/kql"
 	"github.com/TrimTechBr/cyphercloud/pkg/config"
 	"github.com/TrimTechBr/cyphercloud/pkg/core"
 	"github.com/TrimTechBr/cyphercloud/pkg/provider"
@@ -127,5 +130,73 @@ func TestExecute_UsesQueryContextsForScope(t *testing.T) {
 	}
 	if len(fp.lastQuery.Scope.Contexts) != 1 || fp.lastQuery.Scope.Contexts[0] != "sub-2" {
 		t.Errorf("expected scope narrowed to sub-2 (Staging), got %+v", fp.lastQuery.Scope)
+	}
+}
+
+func TestGetResourceProperties_ReturnsPropertiesColumn(t *testing.T) {
+	fp := &fakeProvider{
+		scopes:       []provider.ScopeInfo{{ID: "sub-1", DisplayName: "Sub One"}},
+		resolveTypes: map[string]string{"vm": "Microsoft.Compute/virtualMachines"},
+		queryResult: provider.QueryResult{
+			Rows: []map[string]any{
+				{"properties": map[string]any{"id": "/subscriptions/sub-1/resourceGroups/rg1/providers/Microsoft.Compute/virtualMachines/vm1", "name": "vm1", "location": "eastus"}},
+			},
+		},
+	}
+	exec := New(fp, config.ProfileConfig{})
+
+	got, err := exec.GetResourceProperties(context.Background(), "vm", "/subscriptions/sub-1/resourceGroups/rg1/providers/Microsoft.Compute/virtualMachines/vm1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	var parsed map[string]any
+	if err := json.Unmarshal(got, &parsed); err != nil {
+		t.Fatalf("result is not valid JSON: %v", err)
+	}
+	if parsed["name"] != "vm1" {
+		t.Errorf("parsed[\"name\"] = %v, want \"vm1\"", parsed["name"])
+	}
+
+	// Confirm the query actually asked for the resource group table selection to work
+	// correctly and filtered by both type and id.
+	if !strings.Contains(fp.lastQuery.Raw, "Resources | where type =~ 'Microsoft.Compute/virtualMachines'") {
+		t.Errorf("query text missing expected type filter, got: %s", fp.lastQuery.Raw)
+	}
+	if !strings.Contains(fp.lastQuery.Raw, "where id =~") {
+		t.Errorf("query text missing id filter, got: %s", fp.lastQuery.Raw)
+	}
+}
+
+func TestGetResourceProperties_ResourceGroupKindUsesResourceContainers(t *testing.T) {
+	fp := &fakeProvider{
+		scopes:       []provider.ScopeInfo{{ID: "sub-1", DisplayName: "Sub One"}},
+		resolveTypes: map[string]string{"resourcegroup": kql.ResourceGroupType},
+		queryResult: provider.QueryResult{
+			Rows: []map[string]any{{"properties": map[string]any{"name": "rg1"}}},
+		},
+	}
+	exec := New(fp, config.ProfileConfig{})
+
+	_, err := exec.GetResourceProperties(context.Background(), "resourcegroup", "/subscriptions/sub-1/resourceGroups/rg1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.HasPrefix(fp.lastQuery.Raw, "ResourceContainers |") {
+		t.Errorf("expected query to start with ResourceContainers, got: %s", fp.lastQuery.Raw)
+	}
+}
+
+func TestGetResourceProperties_NoRows_Errors(t *testing.T) {
+	fp := &fakeProvider{
+		scopes:       []provider.ScopeInfo{{ID: "sub-1", DisplayName: "Sub One"}},
+		resolveTypes: map[string]string{"vm": "Microsoft.Compute/virtualMachines"},
+		queryResult:  provider.QueryResult{Rows: nil},
+	}
+	exec := New(fp, config.ProfileConfig{})
+
+	_, err := exec.GetResourceProperties(context.Background(), "vm", "/subscriptions/sub-1/.../vm-does-not-exist")
+	if err == nil {
+		t.Fatal("expected an error when no matching resource is found, got nil")
 	}
 }

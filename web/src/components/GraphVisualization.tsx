@@ -1,5 +1,6 @@
 import React, { useRef, useState, useEffect, useCallback, forwardRef, useImperativeHandle, useMemo } from 'react';
 import ForceGraph2D from 'react-force-graph-2d';
+import { iconUrlForKind, colorForKind } from '../utils/azureIcons';
 import './GraphVisualization.css';
 
 interface Node {
@@ -23,9 +24,10 @@ interface GraphData {
 interface GraphVisualizationProps {
   data: string | null;
   onNodeHover: (highlightedNodes: Set<any>) => void;
+  onNodeClick?: (node: { kind: string; id: string; name: string } | null) => void;
 }
 
-const GraphVisualization = forwardRef<{ resetGraph: () => void }, GraphVisualizationProps>(({ data, onNodeHover }, ref) => {
+const GraphVisualization = forwardRef<{ resetGraph: () => void }, GraphVisualizationProps>(({ data, onNodeHover, onNodeClick }, ref) => {
   const fgRef = useRef<any>();
   const containerRef = useRef<HTMLDivElement>(null);
   const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
@@ -53,8 +55,7 @@ const GraphVisualization = forwardRef<{ resetGraph: () => void }, GraphVisualiza
     try {
       const parsedData = JSON.parse(data);
       const nodes = parsedData.Nodes.map((node: any) => ({
-        id: `${node.Kind}/${node.Name}`,
-        dataRefId: node.Id,
+        id: node.Id,
         kind: node.Kind,
         name: node.Name,
       }));
@@ -71,17 +72,22 @@ const GraphVisualization = forwardRef<{ resetGraph: () => void }, GraphVisualiza
         node.links = [];
       });
 
+      const nodesById = new Map(nodes.map((node: any) => [node.id, node]));
+
       //@ts-ignore
       links.forEach(link => {
-        //@ts-ignore
-        const sourceNode = nodes.find(node => `${node.kind}/${node.name}` === link.source);
-        //@ts-ignore
-        const targetNode = nodes.find(node => `${node.kind}/${node.name}` === link.target);
+        const sourceNode = nodesById.get(link.source);
+        const targetNode = nodesById.get(link.target);
 
+        //@ts-ignore
         if (sourceNode && targetNode) {
+          //@ts-ignore
           sourceNode.neighbors.push(targetNode);
+          //@ts-ignore
           targetNode.neighbors.push(sourceNode);
+          //@ts-ignore
           sourceNode.links.push(link);
+          //@ts-ignore
           targetNode.links.push(link);
         }
       });
@@ -93,29 +99,28 @@ const GraphVisualization = forwardRef<{ resetGraph: () => void }, GraphVisualiza
     }
   }, [data]);
 
-  // Define distinct colors for different node kinds
   const getNodeColor = useCallback((node: any) => {
-    // Vibrant color palette for different node kinds
-    const colorMap: {[key: string]: string} = {
-      'Pod': '#4285F4',         // Google Blue
-      'Service': '#34A853',     // Google Green
-      'Deployment': '#FBBC05',  // Google Yellow
-      'StatefulSet': '#EA4335', // Google Red
-      'ConfigMap': '#8E44AD',   // Purple
-      'Secret': '#F39C12',      // Orange
-      'PersistentVolumeClaim': '#1ABC9C', // Turquoise
-      'Ingress': '#E74C3C',     // Bright Red
-      'Job': '#3498DB',         // Light Blue
-      'CronJob': '#2ECC71',     // Emerald
-      'Namespace': '#9B59B6',   // Amethyst
-      'ReplicaSet': '#E67E22',  // Carrot
-      'DaemonSet': '#16A085',   // Green Sea
-      'Endpoint': '#2980B9',    // Belize Hole
-      'Node': '#F1C40F',        // Sunflower
-    };
-    
-    return colorMap[node.kind] || (theme === 'dark' ? '#5555aa' : '#aaaaaa');
-  }, [theme]);
+    return colorForKind(node.kind);
+  }, []);
+
+  const iconImageCache = useRef<Map<string, HTMLImageElement>>(new Map());
+
+  const getNodeIcon = useCallback((kind: string): HTMLImageElement | null => {
+    const cache = iconImageCache.current;
+    if (cache.has(kind)) {
+      return cache.get(kind) || null;
+    }
+    const url = iconUrlForKind(kind);
+    if (!url) {
+      cache.set(kind, null as any); // remember "no icon for this kind" too, so we don't re-check every frame
+      return null;
+    }
+    const img = new Image();
+    img.src = url;
+    cache.set(kind, img);
+    return img; // may still be loading; drawImage on an unloaded Image silently no-ops, which is fine --
+                // the next redraw (force-graph redraws continuously during simulation) picks it up once loaded
+  }, []);
 
   const [highlightNodes, setHighlightNodes] = useState(new Set());
   const [highlightLinks, setHighlightLinks] = useState(new Set());
@@ -161,6 +166,7 @@ const GraphVisualization = forwardRef<{ resetGraph: () => void }, GraphVisualiza
       setHighlightLinks(new Set(node.links || []));
       setIsHighlightLocked(true);
       onNodeHover(newHighlightNodes);
+      onNodeClick?.({ kind: node.kind, id: node.id, name: node.name });
 
       // Zoom in on the clicked node
       const distance = 40;
@@ -173,8 +179,9 @@ const GraphVisualization = forwardRef<{ resetGraph: () => void }, GraphVisualiza
       setHighlightLinks(new Set());
       setIsHighlightLocked(false);
       onNodeHover(new Set());
+      onNodeClick?.(null);
     }
-  }, [onNodeHover, fgRef]);
+  }, [onNodeHover, onNodeClick, fgRef]);
 
   const handleCanvasClick = useCallback(() => {
     if (isHighlightLocked) {
@@ -182,12 +189,13 @@ const GraphVisualization = forwardRef<{ resetGraph: () => void }, GraphVisualiza
       setHighlightLinks(new Set());
       setIsHighlightLocked(false);
       onNodeHover(new Set());
+      onNodeClick?.(null);
 
       // Reset zoom and center
       fgRef.current.centerAt();
       fgRef.current.zoom(1, 1000);
     }
-  }, [isHighlightLocked, onNodeHover, fgRef]);
+  }, [isHighlightLocked, onNodeHover, onNodeClick, fgRef]);
 
   const nodeCanvasObject = useCallback((node: any, ctx: CanvasRenderingContext2D, globalScale: number) => {
     ctx.save();  // Save the current canvas state
@@ -255,6 +263,13 @@ const GraphVisualization = forwardRef<{ resetGraph: () => void }, GraphVisualiza
     
     ctx.fill();
 
+    // Draw the per-kind icon on top of the circle, if one is mapped for this kind
+    const icon = getNodeIcon(node.kind);
+    if (icon && icon.complete && icon.naturalWidth > 0) {
+      const iconSize = NODE_R * 1.3; // slightly larger than the circle's radius, centered
+      ctx.drawImage(icon, x - iconSize / 2, y - iconSize / 2, iconSize, iconSize);
+    }
+
     // Draw highlight ring if needed
     if (highlightNodes.has(node)) {
       ctx.beginPath();
@@ -316,7 +331,7 @@ const GraphVisualization = forwardRef<{ resetGraph: () => void }, GraphVisualiza
 
     ctx.restore();  // Restore the canvas state
     
-  }, [highlightNodes, hoverNode, isHighlightLocked, getNodeColor, theme]);
+  }, [highlightNodes, hoverNode, isHighlightLocked, getNodeColor, getNodeIcon, theme]);
 
   const linkCanvasObject = useCallback((link: any, ctx: CanvasRenderingContext2D) => {
     ctx.save();  // Save the current canvas state

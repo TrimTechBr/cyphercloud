@@ -37,3 +37,14 @@ func TestCompileNodeStage_ResolveError(t *testing.T) {
 		t.Fatal("expected error, got nil")
 	}
 }
+
+func TestCompileNodeStage_ResourceGroupUsesResourceContainers(t *testing.T) {
+	stage, err := compileNodeStage(context.Background(), "rg", "resourcegroup", &fakeResolver{types: map[string]string{"resourcegroup": ResourceGroupType}})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := `ResourceContainers | where type =~ 'Microsoft.Resources/subscriptions/resourceGroups' | project rg = pack_all()`
+	if stage != want {
+		t.Errorf("got:\n%s\nwant:\n%s", stage, want)
+	}
+}

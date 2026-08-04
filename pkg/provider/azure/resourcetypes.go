@@ -36,6 +36,8 @@ var resourceTypeAliases = map[string]string{
 	"trafficmanager":  "Microsoft.Network/trafficManagerProfiles",
 	"appgateway":      "Microsoft.Network/applicationGateways",
 	"managedidentity": "Microsoft.ManagedIdentity/userAssignedIdentities",
+	"resourcegroup":   "Microsoft.Resources/subscriptions/resourceGroups",
+	"rg":              "Microsoft.Resources/subscriptions/resourceGroups",
 }
 
 func (p *Provider) ResolveResourceType(ctx context.Context, kind string) (string, error) {

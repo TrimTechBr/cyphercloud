@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -69,6 +70,36 @@ func setupAPIRoutes(router *gin.Engine, exec queryExecutor) {
 
 		api.GET("/config", handleGetConfig)
 		api.POST("/config", handleSetConfig)
+
+		if fetcher, ok := exec.(resourcePropertiesFetcher); ok {
+			api.GET("/resource", handleResource(fetcher))
+		}
+	}
+}
+
+// resourcePropertiesFetcher is the minimal interface handleResource needs -- declared
+// separately from queryExecutor (query.go) since query.go/shell.go's Run/RunE don't need
+// this capability and shouldn't have to satisfy it.
+type resourcePropertiesFetcher interface {
+	GetResourceProperties(ctx context.Context, kind, id string) (json.RawMessage, error)
+}
+
+func handleResource(fetcher resourcePropertiesFetcher) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		kind := c.Query("kind")
+		id := c.Query("id")
+		if kind == "" || id == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "both kind and id query parameters are required"})
+			return
+		}
+
+		props, err := fetcher.GetResourceProperties(c.Request.Context(), kind, id)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Error fetching resource: %v", err)})
+			return
+		}
+
+		c.Data(http.StatusOK, "application/json", props)
 	}
 }
 
